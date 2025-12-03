@@ -152,10 +152,10 @@ const App = () => {
     getFetchData();
   }, [minTime]);
   
-  useEffect(() => {
-    // 경고 방지를 위해 requestTime 변수 제거
-    console.log("현재 요청 시간:", Math.floor(time) + initTripData);
-  }, [time]);
+  // 시간 변경 시 로그 (필요시 주석 해제)
+  // useEffect(() => {
+  //   console.log("현재 요청 시간:", Math.floor(time) + initTripData);
+  // }, [time]);
   
   const SliderChange = value => {
     const time = value.target.value;

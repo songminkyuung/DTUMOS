@@ -44,7 +44,8 @@ export default function Report(props){
                 document.querySelector('.operating-bar')?.style.setProperty('background-color', `rgb(${boardingRGB.join(',')})`);
                 }
             } catch (err) {
-                console.error('색상 불러오기 실패:', err);
+                // 서버가 없을 경우 조용히 무시 (기본 색상 사용)
+                // console.error('색상 불러오기 실패:', err);
             }
             };
         
@@ -56,12 +57,14 @@ export default function Report(props){
             const operatingBar = document.querySelector('.operating-bar');
             const idleCircle = document.querySelector('.circle');
         
-            if (dispatchBar)
+            if (dispatchBar && TRIP_COLOR_PALETTE.dispatched && Array.isArray(TRIP_COLOR_PALETTE.dispatched))
               dispatchBar.style.backgroundColor = `rgb(${TRIP_COLOR_PALETTE.dispatched.join(',')})`;
-            if (operatingBar)
+            if (operatingBar && TRIP_COLOR_PALETTE.occupied && Array.isArray(TRIP_COLOR_PALETTE.occupied))
               operatingBar.style.backgroundColor = `rgb(${TRIP_COLOR_PALETTE.occupied.join(',')})`;
-            if (idleCircle)
+            if (idleCircle && TRIP_COLOR_PALETTE.idle && Array.isArray(TRIP_COLOR_PALETTE.idle))
               idleCircle.style.backgroundColor = `rgb(${TRIP_COLOR_PALETTE.idle.join(',')})`;
+            else if (idleCircle && (!TRIP_COLOR_PALETTE.idle || !Array.isArray(TRIP_COLOR_PALETTE.idle)))
+              idleCircle.style.backgroundColor = `rgb(128, 128, 128)`; // 기본 회색
           }, []);
 
     const CURRENT_RESULT = currResult(props.data.RESULT, props.time);

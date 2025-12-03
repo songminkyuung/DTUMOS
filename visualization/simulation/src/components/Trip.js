@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Map } from 'react-map-gl';
 import {AmbientLight, PointLight, LightingEffect} from '@deck.gl/core';
 import { TripsLayer } from '@deck.gl/geo-layers';
@@ -11,6 +11,7 @@ import { useMemo } from 'react';
 export const TRIP_COLOR_PALETTE = {
   occupied: [255, 255, 255],  // 탑승
   dispatched: [255, 20, 147], // 빈차
+  idle: [128, 128, 128],      // 유휴 (회색)
 };
 
 const ambientLight = new AmbientLight({
@@ -86,7 +87,7 @@ const Trip = (props) => {
 
   const CURRENT_RESULT = currResult(props.data.RESULT, time) || {};
 
-  const [animationFrame, setAnimationFrame] = useState('');
+  const animationFrameRef = useRef(null);
 
   useEffect(() => {
     const animate = () => {
@@ -97,13 +98,16 @@ const Trip = (props) => {
           return time + (0.01) * animationSpeed;
         }
       });
-      const af = window.requestAnimationFrame(animate);
-      setAnimationFrame(af);
+      animationFrameRef.current = window.requestAnimationFrame(animate);
     };
     
     animate();  // 함수 호출
-    return () => window.cancelAnimationFrame(animationFrame);
-  }, [animationFrame, maxTime, minTime, props]);
+    return () => {
+      if (animationFrameRef.current) {
+        window.cancelAnimationFrame(animationFrameRef.current);
+      }
+    };
+  }, [maxTime, minTime, props.setTime]);
 
 // 데이터 로드 확인
   useEffect(() => {
