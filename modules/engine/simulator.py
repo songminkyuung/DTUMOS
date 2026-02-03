@@ -120,42 +120,18 @@ class Simulator:
                     self.configs
                 )
 
-                pbar.update(1)   
-
-            for time in range(start_time, end_time):
-                # Update passenger status (new requests, failures)
-                self.requested_passenger, self.fail_passenger, self.passengers = update_passenger(
-                    self.requested_passenger, 
-                    self.fail_passenger,  
-                    self.passengers, 
-                    self.configs,
-                    time
-                )
-                
-                # Update vehicle status (active to empty transitions)
-                self.active_vehicle, self.empty_vehicle, self.vehicles = update_vehicle(
-                    self.active_vehicle,
-                    self.empty_vehicle, 
-                    self.vehicles,
-                    self.configs,
-                    time
-                )
-                
-                # Execute dispatch when both requests and vehicles available
-                if (len(self.requested_passenger) > 0) and (len(self.empty_vehicle) > 0):
-                    self.requested_passenger, self.active_vehicle, self.empty_vehicle = self.dispatch_main(
-                        self.requested_passenger, 
-                        self.active_vehicle, 
-                        self.empty_vehicle, 
-                        self.configs, 
-                        time
-                    )
-
-                # Record current simulation state
-                self.simulation_record = checking_progress(
-                    self.simulation_record, time, self.requested_passenger, 
-                    self.fail_passenger, self.empty_vehicle, self.active_vehicle, 
-                    self.configs
-                )
-
                 pbar.update(1)
+
+        print("Simulation completed.")
+        return self.get_results()
+
+    def get_results(self):
+        """Return simulation results as a dictionary."""
+        return {
+            'active_vehicle': self.active_vehicle,
+            'empty_vehicle': self.empty_vehicle,
+            'requested_passenger': self.requested_passenger,
+            'fail_passenger': self.fail_passenger,
+            'simulation_record': self.simulation_record,
+            'configs': self.configs
+        }

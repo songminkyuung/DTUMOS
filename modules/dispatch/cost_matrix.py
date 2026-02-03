@@ -1,9 +1,45 @@
 import numpy as np
-import pandas as pd 
+import pandas as pd
+import asyncio
 from multiprocess import Pool
 
 from modules.routing.osrm_client import osrm_routing_machine
 from modules.utils.distance_utils import calculate_straight_distance
+
+# Import Table API client (optional - graceful fallback if not available)
+try:
+    from modules.routing.osrm_table import (
+        OSRMTableClient,
+        OSRMTableConfig,
+        get_travel_times_sync
+    )
+    TABLE_API_AVAILABLE = True
+except ImportError:
+    TABLE_API_AVAILABLE = False
+
+
+# Use Table API for batch distance matrix calculation
+def table_api_cost_matrix(sources: list, destinations: list) -> np.ndarray:
+    """
+    Calculate cost matrix using OSRM Table API.
+
+    Much faster than sequential /route calls.
+    Returns distances in km.
+    """
+    if not TABLE_API_AVAILABLE:
+        raise RuntimeError("Table API not available. Install aiohttp: pip install aiohttp")
+
+    async def _fetch():
+        config = OSRMTableConfig(
+            servers=["http://localhost:5001"],  # Single server fallback
+            max_concurrent=16,
+            chunk_sources=100,
+        )
+        async with OSRMTableClient(config) as client:
+            result = await client.get_distance_matrix(sources, destinations)
+            return result.distances / 1000.0  # Convert to km
+
+    return asyncio.run(_fetch())
 
 
 # Prepare passenger and vehicle data for cost matrix calculation
@@ -128,20 +164,29 @@ def dispatch_cost_matrix(active_passenger, empty_vehicle, time, simul_configs):
                 cost_matrix = haversine_distance_cost_matrix(empty_vehicle, active_passenger)
         
         elif matrix_mode == 'street_distance':
-            # Create all possible combinations
-            if len(active_passenger) >= len(empty_vehicle):
-                costs = np.array([[a + b for b in empty_vehicle] for a in active_passenger])
+            # Use Table API for batch processing (fast)
+            if TABLE_API_AVAILABLE:
+                # Convert to (lat, lon) tuples
+                sources = [(p[0], p[1]) for p in active_passenger]
+                destinations = [(v[0], v[1]) for v in empty_vehicle]
+
+                if len(active_passenger) >= len(empty_vehicle):
+                    cost_matrix = table_api_cost_matrix(sources, destinations)
+                else:
+                    cost_matrix = table_api_cost_matrix(destinations, sources)
             else:
-                costs = np.array([[a + b for b in active_passenger] for a in empty_vehicle])
-            
-            costs_shape = costs.shape
-            costs = costs.reshape(costs_shape[0] * costs_shape[1], costs_shape[2])
-            
-            # Sequential processing (Pool removed)
-            cost_matrix = [osrm_routing_machine(cost)['distance'] for cost in costs]
-            
-            cost_matrix = np.array(cost_matrix).reshape(costs_shape[0], costs_shape[1])
-            cost_matrix = cost_matrix / 1000  # Convert to km
+                # Fallback to sequential /route calls (slow)
+                if len(active_passenger) >= len(empty_vehicle):
+                    costs = np.array([[a + b for b in empty_vehicle] for a in active_passenger])
+                else:
+                    costs = np.array([[a + b for b in active_passenger] for a in empty_vehicle])
+
+                costs_shape = costs.shape
+                costs = costs.reshape(costs_shape[0] * costs_shape[1], costs_shape[2])
+
+                cost_matrix = [osrm_routing_machine(cost)['distance'] for cost in costs]
+                cost_matrix = np.array(cost_matrix).reshape(costs_shape[0], costs_shape[1])
+                cost_matrix = cost_matrix / 1000  # Convert to km
             
         elif matrix_mode == 'ETA':
             cost_matrix = eta_cost_matrix(active_passenger, empty_vehicle, time, simul_configs)
@@ -160,12 +205,18 @@ def dispatch_cost_matrix(active_passenger, empty_vehicle, time, simul_configs):
             )
             
         elif matrix_mode == 'street_distance':
-            active_passenger = active_passenger[0]
-            costs = [active_passenger + vehicle for vehicle in empty_vehicle]
-            
-            # Sequential processing (Pool removed)
-            cost_matrix = [osrm_routing_machine(cost)['distance'] for cost in costs]
-            cost_matrix = np.array(cost_matrix) / 1000  # Convert to km
+            active_passenger_coord = active_passenger[0]
+
+            # Use Table API for batch processing
+            if TABLE_API_AVAILABLE:
+                sources = [(active_passenger_coord[0], active_passenger_coord[1])]
+                destinations = [(v[0], v[1]) for v in empty_vehicle]
+                cost_matrix = table_api_cost_matrix(sources, destinations).flatten()
+            else:
+                # Fallback to sequential /route calls
+                costs = [active_passenger_coord + vehicle for vehicle in empty_vehicle]
+                cost_matrix = [osrm_routing_machine(cost)['distance'] for cost in costs]
+                cost_matrix = np.array(cost_matrix) / 1000  # Convert to km
             
         elif matrix_mode == 'ETA':
             cost_matrix = eta_cost_matrix(active_passenger, empty_vehicle, time, simul_configs)

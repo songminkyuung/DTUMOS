@@ -1,0 +1,60 @@
+version: '3.8'
+
+# DTUMOS OSRM Multi-Instance Setup
+#
+# Usage:
+#   1. Download Korea OSM data first (see README)
+#   2. docker-compose -f docker-compose.osrm.yml up -d
+#   3. Check health: curl http://localhost:5001/health
+
+x-osrm-common: &osrm-common
+  image: osrm/osrm-backend:latest
+  restart: unless-stopped
+  volumes:
+    - ../data/osrm:/data:ro
+  command: >
+    osrm-routed
+    --algorithm mld
+    --max-table-size 10000
+    --max-matching-size 1000
+    /data/south-korea-latest.osrm
+
+services:
+  # OSRM Instance 1
+  osrm-1:
+    <<: *osrm-common
+    container_name: dtumos-osrm-1
+    ports:
+      - "5001:5000"
+
+  # OSRM Instance 2
+  osrm-2:
+    <<: *osrm-common
+    container_name: dtumos-osrm-2
+    ports:
+      - "5002:5000"
+
+  # OSRM Instance 3
+  osrm-3:
+    <<: *osrm-common
+    container_name: dtumos-osrm-3
+    ports:
+      - "5003:5000"
+
+  # OSRM Instance 4
+  osrm-4:
+    <<: *osrm-common
+    container_name: dtumos-osrm-4
+    ports:
+      - "5004:5000"
+
+# For shared memory mode (advanced):
+# 1. Run osrm-datastore separately to load data into shared memory
+# 2. Use --shared-memory flag instead of file path
+#
+# Example:
+#   docker run -v ./data/osrm:/data --ipc=host osrm/osrm-backend \
+#     osrm-datastore /data/south-korea-latest.osrm
+#
+#   Then change command to:
+#     osrm-routed --algorithm mld --shared-memory --max-table-size 10000
