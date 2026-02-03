@@ -4,8 +4,59 @@ import pandas as pd
 import numpy as np 
 from multiprocess import Pool
 
-from modules.routing.osrm_client import osrm_routing_machine
+from modules.routing.osrm_client import osrm_routing_machine, osrm_routing_batch, print_routing_mode
 from modules.utils.distance_utils import calculate_straight_distance
+
+
+def _fast_route(coords):
+    """
+    Fast routing fallback - straight line instead of OSRM.
+    coords: [lat1, lon1, lat2, lon2] or numpy array
+    """
+    try:
+        # Handle numpy array or list
+        if hasattr(coords, 'tolist'):
+            coords = coords.tolist()
+
+        lat1, lon1, lat2, lon2 = coords
+
+        # Check for NaN values
+        if any(np.isnan([lat1, lon1, lat2, lon2])):
+            # Return minimal valid route
+            return {
+                'distance': 100,
+                'duration': 1,
+                'route': [[127.0, 37.0], [127.0, 37.0]],
+                'timestamp': [0, 1]
+            }
+
+        distance = calculate_straight_distance(lat1, lon1, lat2, lon2) * 1000  # km to m
+        duration = distance / 500 * 60  # Assume 30 km/h avg speed -> 500 m/min
+
+        # Ensure minimum duration
+        if duration <= 0 or np.isnan(duration):
+            duration = 1
+            distance = 100
+
+        # Create simple 2-point route
+        route = [[lon1, lat1], [lon2, lat2]]
+        timestamps = [0, duration]
+
+        return {
+            'distance': distance,
+            'duration': duration,
+            'route': route,
+            'timestamp': timestamps
+        }
+    except Exception as e:
+        print(f"[WARN] _fast_route error: {e}, coords: {coords}")
+        # Return minimal valid route on error
+        return {
+            'distance': 100,
+            'duration': 1,
+            'route': [[127.0, 37.0], [127.0, 37.0]],
+            'timestamp': [0, 1]
+        }
 from modules.engine.io_manager import save_json_data
 from modules.dispatch.cost_matrix import dispatch_cost_matrix
 from modules.dispatch.dispatch_algorithms import in_order_dispatch, ortools_dispatch
@@ -55,11 +106,12 @@ def change_travel_time_to_eta_result(data, time, simul_configs):
         eta_inputData['alight_lon'].values
     )
         
-        osrm_rs = [
-            osrm_routing_machine([row['ride_lat'], row['ride_lon'], 
-                                 row['alight_lat'], row['alight_lon']])
+        # Batch OSRM calls for better performance
+        coords_list = [
+            [row['ride_lat'], row['ride_lon'], row['alight_lat'], row['alight_lon']]
             for _, row in eta_inputData.iterrows()
         ]
+        osrm_rs = osrm_routing_batch(coords_list)
         
         eta_inputData['osrm_distance'] = [
             rs['distance'] / 1000 if rs is not None else 0.5 
@@ -80,10 +132,25 @@ def address_current_active_vehicle(current_active_vehicle, time, save_path, simu
     # Extract origin and destination coordinates
     O = current_active_vehicle[['lat', 'lon', 'P_ride_lat', 'P_ride_lon']].values
     D = current_active_vehicle[['P_ride_lat', 'P_ride_lon', 'P_alight_lat', 'P_alight_lon']].values
-    
-    # Get OSRM routing results (sequential processing)
-    routing_result_O = [osrm_routing_machine(o) for o in O]
-    routing_result_D = [osrm_routing_machine(d) for d in D]
+
+    # Get routing results - use fast mode if enabled
+    use_fast_routing = simul_configs.get('fast_routing', False)
+
+    if use_fast_routing:
+        # Fast mode: straight lines instead of OSRM
+        routing_result_O = [_fast_route(o) for o in O]
+        routing_result_D = [_fast_route(d) for d in D]
+    else:
+        # Normal mode: OSRM routing with parallel execution
+        routing_result_O = osrm_routing_batch(O.tolist())
+        routing_result_D = osrm_routing_batch(D.tolist())
+
+    # Safety check: replace any None with fallback
+    for idx in range(len(routing_result_O)):
+        if routing_result_O[idx] is None:
+            routing_result_O[idx] = _fast_route(O[idx])
+        if routing_result_D[idx] is None:
+            routing_result_D[idx] = _fast_route(D[idx])
 
     # Apply ETA model if available
     if simul_configs['eta_model'] is not None: 

@@ -38,10 +38,21 @@ def figure_6_7_N_8_9(base_path, place_geometry, mapboxKey, time_range, status='p
             total_trips.append(dropoff_trips)
         
     total_trips = pd.concat(total_trips).reset_index(drop=True)
+
+    # Create time bins (handle short time ranges)
+    bin_size = 60  # minutes
+    bins = list(range(time_range[0], time_range[1] + bin_size + 1, bin_size))
+    labels = bins[:-1]  # labels = one fewer than bin edges
+
+    # Ensure at least 2 bins
+    if len(bins) < 2:
+        bins = [time_range[0], time_range[1] + 1]
+        labels = [time_range[0]]
+
     total_trips["time"] = pd.cut(total_trips["time"],
                                 right=False,
-                                bins=list(range(time_range[0], time_range[1]+1, 60)),
-                                labels=list(range(time_range[0], time_range[1], 60)))
+                                bins=bins,
+                                labels=labels)
     total_trip_frames = [row for _, row in total_trips.groupby('time')]
 
     # Create animated figure frames

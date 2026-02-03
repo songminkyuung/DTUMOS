@@ -320,6 +320,109 @@ def generate_html_js_files(simulation_name):
     
     with open(html_path, 'w', encoding='utf-8') as f:
         f.write(html_content)
-    
+
     return html_path, js_path
+
+
+def serve_visualization(port=3000, open_browser=True):
+    """
+    Start a simple HTTP server to serve the React visualization.
+
+    Args:
+        port: Port number for the server (default: 3000)
+        open_browser: Whether to automatically open the browser
+
+    Returns:
+        Server thread (can be used to stop the server)
+    """
+    import http.server
+    import socketserver
+    import threading
+    import webbrowser
+
+    # Serve from React public directory
+    web_dir = os.path.join(os.path.dirname(__file__), '..', '..',
+                          'visualization', 'simulation', 'public')
+    web_dir = os.path.abspath(web_dir)
+
+    if not os.path.exists(web_dir):
+        print(f"[ERROR] Visualization directory not found: {web_dir}")
+        return None
+
+    os.chdir(web_dir)
+
+    handler = http.server.SimpleHTTPRequestHandler
+
+    # Suppress logging
+    handler.log_message = lambda *args: None
+
+    try:
+        httpd = socketserver.TCPServer(("", port), handler)
+    except OSError as e:
+        if e.errno == 10048:  # Port already in use (Windows)
+            print(f"[INFO] Port {port} already in use, trying {port + 1}")
+            return serve_visualization(port + 1, open_browser)
+        raise
+
+    def serve_forever():
+        print(f"\n[SERVER] Visualization server running at http://localhost:{port}")
+        print("[SERVER] Press Ctrl+C to stop")
+        httpd.serve_forever()
+
+    server_thread = threading.Thread(target=serve_forever, daemon=True)
+    server_thread.start()
+
+    if open_browser:
+        url = f"http://localhost:{port}"
+        webbrowser.open(url)
+        print(f"[BROWSER] Opened {url}")
+
+    return httpd
+
+
+def launch_visualization(mode='dev', open_browser=True):
+    """
+    Launch the visualization in the specified mode.
+
+    Args:
+        mode: 'dev' for npm run start, 'serve' for simple HTTP server
+        open_browser: Whether to automatically open the browser
+    """
+    import subprocess
+    import webbrowser
+
+    viz_dir = os.path.join(os.path.dirname(__file__), '..', '..',
+                          'visualization', 'simulation')
+    viz_dir = os.path.abspath(viz_dir)
+
+    if mode == 'dev':
+        # Check if npm is available (use shell=True for Windows npm.cmd)
+        try:
+            subprocess.run('npm --version', capture_output=True, check=True, shell=True)
+        except (subprocess.CalledProcessError, FileNotFoundError):
+            print("[WARN] npm not found, falling back to simple HTTP server")
+            return serve_visualization(3000, open_browser)
+
+        # Check if node_modules exists
+        node_modules = os.path.join(viz_dir, 'node_modules')
+        if not os.path.exists(node_modules):
+            print("[INFO] Installing dependencies (npm install)...")
+            subprocess.run('npm install', cwd=viz_dir, check=True, shell=True)
+
+        # Start dev server
+        print("[INFO] Starting React dev server...")
+        if open_browser:
+            subprocess.Popen('npm start', cwd=viz_dir, shell=True,
+                           creationflags=subprocess.CREATE_NEW_CONSOLE if os.name == 'nt' else 0)
+        else:
+            subprocess.Popen('npm start', cwd=viz_dir, shell=True,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+        print("[INFO] React dev server starting at http://localhost:3000")
+
+    elif mode == 'serve':
+        return serve_visualization(3000, open_browser)
+
+    else:
+        raise ValueError(f"Unknown mode: {mode}. Use 'dev' or 'serve'")
 

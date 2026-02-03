@@ -90,8 +90,33 @@ visualization/dashboard/assets/figure/
 # 특정 대용량 데이터 무시
 # -----------------------------
 data/etc/HangJeongDong_ver20230701.geojson
-
 data/etc/FZI_POI_20230627.geojson
+
+# -----------------------------
+# OSRM 관련 (대용량, ~2.4GB+)
+# -----------------------------
+# OSRM 전처리된 데이터 폴더
+data/osrm/
+
+# OSRM 라우팅 캐시 (L2 Disk Cache)
+.osrm_cache/
+
+# OSRM 관련 파일 확장자
+*.osrm
+*.osrm.*
+*.pbf
+
+# -----------------------------
+# 백업 / 임시 파일
+# -----------------------------
+backup/
+nul
+*.bak
+
+# -----------------------------
+# 벤치마크 스크립트 (개발용)
+# -----------------------------
+benchmark_*.py
 web_interface/
 configs/
 # simul_result 안의 내용은 기본 무시(디렉터리 자체는 추적)

@@ -3,15 +3,37 @@
     /* padding: 1% 0; */
     display: flex;
     flex-direction: column;
-    height: 100vh;
+    height: calc(100vh - 50px);
+    overflow: hidden;
 }
 .report-header {
-    padding: 3% 0;
+    padding: 2% 0;
     margin: 0;
     border: 0;
     text-align: center;
     color: white;
-    height: 5vh;
+    height: 4vh;
+}
+
+.stats-container {
+    padding: 10px 15px;
+    color: white;
+    font-size: 12px;
+}
+
+.stats-item {
+    display: flex;
+    justify-content: space-between;
+    padding: 4px 0;
+    border-bottom: 1px solid rgba(255,255,255,0.2);
+}
+
+.stats-item:last-child {
+    border-bottom: none;
+}
+
+.stats-item span:last-child {
+    font-weight: bold;
 }
 .chart-container {
     flex: 3;
@@ -22,8 +44,8 @@
     
 }
 .chart-container > div {
-    padding-top: 2.5vh;
-    height: 30vh;
+    padding-top: 1.5vh;
+    height: 25vh;
 }
 
 /* .legend-container {
@@ -48,67 +70,72 @@
 }
   
   .legend-box {
-    border: 2px solid white;
-    padding: 20px 30px;
-    width: 300px;
-    border-radius: 10px;
+    border: 1px solid white;
+    padding: 10px 15px;
+    width: 90%;
+    max-width: 360px;
+    border-radius: 8px;
     color: white;
+    font-size: 11px;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px 8px;
   }
   
   .legend-title {
     text-align: center;
-    font-size: 20px;
+    font-size: 14px;
     font-weight: bold;
-    margin-bottom: 20px;
+    margin-bottom: 4px;
+    grid-column: 1 / -1;
   }
   
   .legend-item {
     display: flex;
     align-items: center;
-    margin-bottom: 14px;
   }
   
   .legend-symbol {
-    width: 28px;
-    height: 28px;
-    margin-right: 12px;
+    width: 20px;
+    height: 20px;
+    margin-right: 8px;
     display: flex;
     align-items: center;
     justify-content: center;
   }
   
   .circle {
-    width: 20px;
-    height: 20px;
+    width: 14px;
+    height: 14px;
     border-radius: 50%;
     background-color: white;
   }
   
   .marker {
-    width: 22px;
-    height: 22px;
-    background-color: rgba(255, 255, 0); /* 밝은 노란색 */
+    width: 14px;
+    height: 14px;
+    background-color: rgba(255, 255, 0);
     border-radius: 50% 50% 0 50%;
     transform: rotate(45deg);
     position: relative;
-    box-shadow: 0 0 0 3px black;
+    box-shadow: 0 0 0 2px black;
   }
   
   .marker::after {
     content: "";
     position: absolute;
-    top: 5px;
-    left: 5px;
-    width: 14px;
-    height: 14px;
+    top: 3px;
+    left: 3px;
+    width: 8px;
+    height: 8px;
     background-color: black;
     border-radius: 50%;
   }
   
   .bar {
-    width: 60px;
-    height: 14px;
-    border-radius: 7px;
+    width: 40px;
+    height: 10px;
+    border-radius: 5px;
   }
   
   .dispatch-bar {

@@ -9,9 +9,9 @@ import '../css/trip.css';
 import { useMemo } from 'react';
 
 export const TRIP_COLOR_PALETTE = {
-  occupied: [255, 255, 255],  // 탑승
-  dispatched: [255, 20, 147], // 빈차
-  idle: [128, 128, 128],      // 유휴 (회색)
+  occupied: [0, 200, 255],    // Operating (청록색)
+  dispatched: [255, 20, 147], // Dispatching (핑크)
+  idle: [128, 128, 128],      // Idle (회색)
 };
 
 const ambientLight = new AmbientLight({
@@ -76,10 +76,11 @@ const ICON_MAPPING = {
 };
 
 const Trip = (props) => {
-  const animationSpeed = 0.02;
+  const animationSpeed = 2;
   const time = props.time;
   const minTime = props.minTime;
   const maxTime = props.maxTime;
+  const isPlaying = props.isPlaying;
 
   const DRIVER = useMemo(() => props.data.DRIVER_TRIP || [], [props.data.DRIVER_TRIP]);
   const D_MARKER = currData(props.data.DRIVER_MARKER, time) || [];
@@ -90,6 +91,13 @@ const Trip = (props) => {
   const animationFrameRef = useRef(null);
 
   useEffect(() => {
+    if (!isPlaying) {
+      if (animationFrameRef.current) {
+        window.cancelAnimationFrame(animationFrameRef.current);
+      }
+      return;
+    }
+
     const animate = () => {
       props.setTime(time => {
         if (time > maxTime) {
@@ -100,14 +108,14 @@ const Trip = (props) => {
       });
       animationFrameRef.current = window.requestAnimationFrame(animate);
     };
-    
-    animate();  // 함수 호출
+
+    animate();
     return () => {
       if (animationFrameRef.current) {
         window.cancelAnimationFrame(animationFrameRef.current);
       }
     };
-  }, [maxTime, minTime, props.setTime]);
+  }, [maxTime, minTime, props.setTime, isPlaying]);
 
 // 데이터 로드 확인
   useEffect(() => {
@@ -135,7 +143,7 @@ const Trip = (props) => {
       : TRIP_COLOR_PALETTE.dispatched, // 탑승 상태에 따른 색상// 'board' 값이 1이면 탑승차 경로, 그렇지 않으면 빈차 경로
       opacity: 0.7, // 레이어의 불투명도
       widthMinPixels: 5, // 경로 선의 최소 너비
-      trailLength: 12, // 이동 객체 뒤의 경로 길이
+      trailLength: 0.2, // 이동 객체 뒤의 경로 길이
       currentTime: time, // 애니메이션을 위한 현재 시간
       shadowEnabled: false, // 그림자 비활성화
     }),
@@ -187,14 +195,6 @@ const Trip = (props) => {
       <h1 className='time'>
         TIME : {(String(parseInt(Math.round(time) / 60) % 24).length === 2) ? parseInt(Math.round(time) / 60) % 24 : '0'+String(parseInt(Math.round(time) / 60) % 24)} : {(String(Math.round(time) % 60).length === 2) ? Math.round(time) % 60 : '0'+String(Math.round(time) % 60)}
       </h1>
-      <div className='subtext'>
-        <div>- Total number of Vehicles in-service&nbsp; {CURRENT_RESULT.driving_vehicle_num+CURRENT_RESULT.empty_vehicle_num}</div>
-        <div>- Number of Vehicles in Service&nbsp;: {CURRENT_RESULT.driving_vehicle_num || 0}</div>
-        <div>- Number of Idle Vehicles&nbsp;: {CURRENT_RESULT.empty_vehicle_num || 0}</div>
-        <div>- Number of Waiting Passengers&nbsp;: {CURRENT_RESULT.waiting_passenger_num || 0}</div>
-        <div>- Current Average Waiting Time (minute)&nbsp;: {CURRENT_RESULT.average_waiting_time}</div>
-        <div>- Cumulative Number of Request Failure&nbsp;: {CURRENT_RESULT.fail_passenger_cumNum}</div>
-      </div>
     </div>
   );
 }

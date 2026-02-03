@@ -19,9 +19,9 @@ const currResult = (data, time) => {
 export default function Report(props){
     
     const [chartColors, setChartColors] = useState([
-        `rgba(${TRIP_COLOR_PALETTE.dispatched.join(',')}, 0.8)`,  // 기본: Dispatch
-        `rgba(${TRIP_COLOR_PALETTE.occupied.join(',')}, 0.8)`,  // 기본: Operate
-        'rgba(255, 255, 255, 1.0)'  // Idle
+        `rgba(${TRIP_COLOR_PALETTE.dispatched.join(',')}, 0.8)`,  // Dispatching
+        `rgba(${TRIP_COLOR_PALETTE.occupied.join(',')}, 0.8)`,   // Operating
+        `rgba(${TRIP_COLOR_PALETTE.idle.join(',')}, 0.8)`        // Idle
       ]);
       
         useEffect(() => {
@@ -73,7 +73,7 @@ export default function Report(props){
 
 
     const data1 = {
-        labels: ['Dispatched vehicles', 'Occupied vehicles', 'Idle vehicles'],
+        labels: ['Dispatching', 'Operating', 'Idle'],
         datasets: [{
           label: 'count',
           data: [
@@ -111,23 +111,35 @@ export default function Report(props){
         maintainAspectRatio: false,
         responsive: true,
         plugins: {
+            title: {
+                display: true,
+                text: 'Vehicle Status',
+                color: 'rgb(255, 255, 255)',
+                font: { size: 14 }
+            },
             legend: {
                 display: true,
+                position: 'right',
                 labels: {
-                    color: 'rgb(255, 255, 255)'
+                    color: 'rgb(255, 255, 255)',
+                    boxWidth: 14,
+                    font: { size: 12 }
                 }
             },
         }
-    }    
+    }
     const options2= {
         maintainAspectRatio: false,
         responsive: true,
         plugins: {
-            legend: {
+            title: {
                 display: true,
-                labels: {
-                    color: 'rgb(255, 255, 255)'
-                }
+                text: 'Waiting Time Distribution',
+                color: 'rgb(255, 255, 255)',
+                font: { size: 14 }
+            },
+            legend: {
+                display: false,
             },
         },
         scales: {
@@ -145,7 +157,8 @@ export default function Report(props){
                     display: true,
                     align: 'center',
                     text: 'Waiting time(min)',
-                    color: 'rgb(255, 255, 255)'
+                    color: 'rgb(255, 255, 255)',
+                    font: { size: 10 }
                 }
             },
             y: {
@@ -161,6 +174,13 @@ export default function Report(props){
     return(
         <div className="report-container">
             <h1 className='report-header'>REPORT</h1>
+            <div className='stats-container'>
+                <div className='stats-item'><span>Vehicles in Service</span><span>{(CURRENT_RESULT.dispatched_vehicle_num || 0) + (CURRENT_RESULT.occupied_vehicle_num || 0)}</span></div>
+                <div className='stats-item'><span>Idle Vehicles</span><span>{CURRENT_RESULT.empty_vehicle_num || 0}</span></div>
+                <div className='stats-item'><span>Waiting Passengers</span><span>{CURRENT_RESULT.waiting_passenger_num || 0}</span></div>
+                <div className='stats-item'><span>Avg Wait Time (min)</span><span>{CURRENT_RESULT.average_waiting_time || 0}</span></div>
+                <div className='stats-item'><span>Request Failures</span><span>{CURRENT_RESULT.fail_passenger_cumNum || 0}</span></div>
+            </div>
             <div className='chart-container'>
                 <div>
                     <Pie className="chart1" data={data1} options={options1}></Pie>
@@ -175,22 +195,22 @@ export default function Report(props){
 
                 <div className="legend-item">
                 <div className="legend-symbol marker"></div>
-                <div>Requesting Passenger</div>
+                <div>Passenger</div>
                 </div>
 
                 <div className="legend-item">
                 <div className="legend-symbol"><div className="circle"></div></div>
-                <div>Idling Vehicle</div>
+                <div>Idle</div>
                 </div>
 
                 <div className="legend-item">
                 <div className="legend-symbol"><div className="bar dispatch-bar"></div></div>
-                <div>Dispatching Vehicle</div>
+                <div>Dispatching</div>
                 </div>
 
                 <div className="legend-item">
                 <div className="legend-symbol"><div className="bar operating-bar"></div></div>
-                <div>Operating Vehicle</div>
+                <div>Operating</div>
                 </div>
             </div>
             </div>
