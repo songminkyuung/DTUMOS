@@ -2,12 +2,13 @@ import React from 'react';
 import '../css/navigation.css';
 
 /**
- * Navigation tabs for switching between Simulation and Dashboard views
+ * Navigation tabs for switching between Simulation, Dashboard, and Agent views
  */
 const Navigation = ({ activeTab, setActiveTab }) => {
   const tabs = [
     { id: 'simulation', label: 'Simulation', icon: '>' },
     { id: 'dashboard', label: 'Dashboard', icon: '#' },
+    { id: 'agent', label: 'Agent', icon: '*' },
   ];
 
   return (

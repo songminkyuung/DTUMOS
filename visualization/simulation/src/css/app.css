@@ -82,6 +82,31 @@
   background: rgba(255, 255, 255, 0.3);
 }
 
+/* Agent View */
+.agent-view {
+  position: absolute;
+  top: 50px;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  flex-direction: row;
+}
+
+.agent-main {
+  flex: 2;
+  padding: 20px;
+  overflow: hidden;
+}
+
+.agent-sidebar {
+  flex: 1;
+  min-width: 400px;
+  max-width: 500px;
+  border-left: 1px solid #0f3460;
+  overflow: hidden;
+}
+
 /* Responsive adjustments */
 @media (max-width: 1200px) {
   .simulation-view {
@@ -95,5 +120,16 @@
   .report-container {
     flex: 3 0 0;
     min-width: unset;
+  }
+
+  .agent-view {
+    flex-direction: column;
+  }
+
+  .agent-sidebar {
+    min-width: unset;
+    max-width: unset;
+    border-left: none;
+    border-top: 1px solid #0f3460;
   }
 }

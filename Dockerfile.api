@@ -1,0 +1,28 @@
+# DTUMOS API Dockerfile
+FROM python:3.11-slim
+
+WORKDIR /app
+
+# Install system dependencies
+RUN apt-get update && apt-get install -y \
+    build-essential \
+    git \
+    && rm -rf /var/lib/apt/lists/*
+
+# Copy requirements first for better caching
+COPY pyproject.toml .
+COPY README.md .
+COPY src/ ./src/
+COPY modules/ ./modules/
+
+# Install Python dependencies
+RUN pip install --no-cache-dir -e ".[api,agentic]"
+
+# Create data directories
+RUN mkdir -p data/agents data/etc simul_result
+
+# Expose port
+EXPOSE 8000
+
+# Default command
+CMD ["python", "-m", "dtumos.api.main"]

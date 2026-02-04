@@ -300,6 +300,141 @@ def osrm_routing_machine_uncached(OD_coords):
     else:
         return None
 
+
+def osrm_duration_only(OD_coords):
+    """
+    Get duration/distance without geometry (faster, no polyline).
+
+    Uses overview=false to skip route geometry generation.
+    Returns: {'duration': float, 'distance': float} or None
+    """
+    session = get_session()
+
+    # Build OSRM request URL with overview=false (no geometry)
+    loc = f"{OD_coords[1]},{OD_coords[0]};{OD_coords[3]},{OD_coords[2]}"
+
+    try:
+        r = session.get(OSRM_URL + loc + "?overview=false", timeout=10)
+
+        if r.status_code != 200:
+            return _create_duration_fallback(OD_coords)
+
+        res = r.json()
+        if res.get('code') != 'Ok':
+            return _create_duration_fallback(OD_coords)
+
+        duration = res['routes'][0]['duration'] / 60  # seconds to minutes
+        distance = res['routes'][0]['distance']
+
+        return {'duration': duration, 'distance': distance}
+
+    except requests.exceptions.RequestException:
+        return _create_duration_fallback(OD_coords)
+
+
+def _create_duration_fallback(point):
+    """Create fallback duration using straight-line distance."""
+    distance = calculate_straight_distance(point[0], point[1], point[2], point[3]) * 1000
+    speed_km = 30  # km/h
+    speed = (speed_km * 1000 / 60)  # m/min
+    duration = distance / speed
+    return {'duration': duration, 'distance': distance}
+
+
+def osrm_duration_batch(coords_list, max_workers=50):
+    """
+    Batch duration-only requests (no geometry).
+
+    Uses overview=false for faster responses.
+    Returns: List of {'duration': float, 'distance': float}
+    """
+    if not coords_list:
+        return []
+
+    # Use aiohttp if available
+    if AIOHTTP_AVAILABLE:
+        return asyncio.run(_osrm_duration_batch_async(coords_list, max_workers))
+
+    # Fallback to ThreadPoolExecutor
+    return _osrm_duration_batch_threads(coords_list, max_workers)
+
+
+def _osrm_duration_batch_threads(coords_list, max_workers=50):
+    """ThreadPoolExecutor fallback for duration-only batch."""
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+
+    results = [None] * len(coords_list)
+
+    with ThreadPoolExecutor(max_workers=max_workers) as executor:
+        future_to_idx = {
+            executor.submit(osrm_duration_only, coords): idx
+            for idx, coords in enumerate(coords_list)
+        }
+
+        for future in as_completed(future_to_idx):
+            idx = future_to_idx[future]
+            try:
+                results[idx] = future.result()
+            except Exception as e:
+                print(f"[OSRM] Duration {idx} failed: {e}")
+                results[idx] = _create_duration_fallback(coords_list[idx])
+
+    return results
+
+
+async def _osrm_duration_batch_async(coords_list: List, max_concurrent: int = 50) -> List[Dict]:
+    """
+    Async batch duration-only requests with aiohttp.
+
+    Uses overview=false - no geometry generation for faster response.
+    """
+    results = [None] * len(coords_list)
+
+    # Detect available servers
+    available_servers = await _detect_available_servers()
+    if not available_servers:
+        # Fallback to sync
+        for idx, coords in enumerate(coords_list):
+            results[idx] = osrm_duration_only(coords)
+        return results
+
+    server_cycle = cycle(available_servers)
+    semaphore = asyncio.Semaphore(max_concurrent)
+
+    async def fetch_duration(session: aiohttp.ClientSession, idx: int, coords: List):
+        server = next(server_cycle)
+        url = f"{server}/route/v1/driving/{coords[1]},{coords[0]};{coords[3]},{coords[2]}?overview=false"
+
+        async with semaphore:
+            for attempt in range(3):
+                try:
+                    async with session.get(url, timeout=aiohttp.ClientTimeout(total=10)) as resp:
+                        if resp.status == 200:
+                            data = await resp.json()
+                            if data.get('code') == 'Ok':
+                                duration = data['routes'][0]['duration'] / 60
+                                distance = data['routes'][0]['distance']
+                                return idx, {'duration': duration, 'distance': distance}
+                except (aiohttp.ClientError, asyncio.TimeoutError):
+                    if attempt < 2:
+                        await asyncio.sleep(0.1 * (attempt + 1))
+
+            # Fallback
+            return idx, _create_duration_fallback(coords)
+
+    connector = aiohttp.TCPConnector(limit=max_concurrent, limit_per_host=max_concurrent // len(available_servers) + 1)
+    async with aiohttp.ClientSession(connector=connector) as session:
+        tasks = [fetch_duration(session, idx, coords) for idx, coords in enumerate(coords_list)]
+        completed = await asyncio.gather(*tasks, return_exceptions=True)
+
+        for item in completed:
+            if isinstance(item, Exception):
+                continue
+            idx, result = item
+            results[idx] = result
+
+    return results
+
         
 # OSRM server configuration
 OSRM_LOCAL_URL = "http://127.0.0.1:5000/route/v1/driving/"

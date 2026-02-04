@@ -1,0 +1,93 @@
+version: "3.9"
+
+services:
+  # DTUMOS API Server
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+    ports:
+      - "8000:8000"
+    environment:
+      - DTUMOS_API_HOST=0.0.0.0
+      - DTUMOS_API_PORT=8000
+      - REDIS_URL=redis://redis:6379/0
+      - OSRM_SERVER=http://osrm:5000
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+      - MAPBOX_TOKEN=${MAPBOX_TOKEN:-}
+    volumes:
+      - ./data:/app/data
+      - ./simul_result:/app/simul_result
+    depends_on:
+      - redis
+    networks:
+      - dtumos-network
+    restart: unless-stopped
+
+  # Redis for task queue and caching
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+    networks:
+      - dtumos-network
+    restart: unless-stopped
+
+  # Celery worker for background tasks
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+    command: celery -A dtumos.api.workers worker --loglevel=info
+    environment:
+      - REDIS_URL=redis://redis:6379/0
+      - OSRM_SERVER=http://osrm:5000
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+    volumes:
+      - ./data:/app/data
+      - ./simul_result:/app/simul_result
+    depends_on:
+      - redis
+    networks:
+      - dtumos-network
+    restart: unless-stopped
+
+  # OSRM routing server (optional, for local routing)
+  osrm:
+    image: osrm/osrm-backend:latest
+    ports:
+      - "5001:5000"
+    volumes:
+      - ./docker/osrm-data:/data
+    command: osrm-routed --algorithm mld /data/south-korea-latest.osrm
+    networks:
+      - dtumos-network
+    restart: unless-stopped
+    profiles:
+      - osrm
+
+  # React visualization (optional)
+  visualization:
+    build:
+      context: ./visualization/simulation
+      dockerfile: Dockerfile
+    ports:
+      - "3000:3000"
+    environment:
+      - REACT_APP_API_URL=http://localhost:8000
+    depends_on:
+      - api
+    networks:
+      - dtumos-network
+    restart: unless-stopped
+    profiles:
+      - visualization
+
+networks:
+  dtumos-network:
+    driver: bridge
+
+volumes:
+  redis-data:

@@ -34,9 +34,10 @@ def main():
 @click.option('--date', default='2024-04-18', help='Base date (YYYY-MM-DD)')
 @click.option('--scenario', '-s', default='scenario_base', help='Scenario name')
 @click.option('--fast-routing', is_flag=True, help='Use straight-line routing (faster)')
+@click.option('--viz-ratio', default=1.0, type=float, help='Visualization ratio (0-1). 0.1 = 10% routes get geometry, 90% OSRM savings')
 @click.option('--no-viz', is_flag=True, help='Skip visualization after simulation')
 @click.option('--viz-mode', default='dev', type=click.Choice(['dev', 'serve']), help='Visualization mode')
-def run(region, taxis, time, dispatch, matrix, date, scenario, fast_routing, no_viz, viz_mode):
+def run(region, taxis, time, dispatch, matrix, date, scenario, fast_routing, viz_ratio, no_viz, viz_mode):
     """Run simulation with specified parameters."""
     import warnings
     warnings.filterwarnings('ignore')
@@ -88,6 +89,7 @@ def run(region, taxis, time, dispatch, matrix, date, scenario, fast_routing, no_
     configs['time_range'] = [time_start, time_end]
     configs['matrix_mode'] = matrix
     configs['fast_routing'] = fast_routing
+    configs['viz_ratio'] = viz_ratio
     configs['add_board_time'] = 0.2
     configs['add_disembark_time'] = 0.2
 
@@ -326,6 +328,7 @@ def config_env():
     env_vars = [
         ('MAPBOX_TOKEN', 'Mapbox access token'),
         ('OSRM_SERVER', 'OSRM server URL'),
+        ('ANTHROPIC_API_KEY', 'Anthropic API key for agentic features'),
     ]
 
     for var, desc in env_vars:
@@ -339,6 +342,222 @@ def config_env():
             click.echo(f"{var}: {display}")
         else:
             click.echo(f"{var}: " + click.style("(not set)", fg='yellow') + f" - {desc}")
+
+
+@main.command()
+@click.argument('request', nargs=-1)
+@click.option('--max-iterations', '-i', default=3, type=int, help='Maximum optimization iterations')
+@click.option('--fast', is_flag=True, default=True, help='Use fast routing mode')
+@click.option('--verbose', '-v', is_flag=True, help='Show detailed output')
+def agent(request, max_iterations, fast, verbose):
+    """
+    Run agentic optimization from natural language.
+
+    Examples:
+
+        dtumos agent minimize wait time with 200 taxis
+
+        dtumos agent "optimize dispatch for high utilization"
+
+        dtumos agent create dispatch algorithm for zone-based priority
+    """
+    import asyncio
+
+    _ensure_project_root()
+
+    # Join request parts
+    request_text = ' '.join(request)
+
+    if not request_text:
+        click.echo(click.style("Error: Please provide a request", fg='red'))
+        click.echo("\nExamples:")
+        click.echo("  dtumos agent minimize wait time with 200 taxis")
+        click.echo("  dtumos agent \"optimize dispatch for high utilization\"")
+        return
+
+    click.echo()
+    click.echo("=" * 50)
+    click.echo("  DTUMOS Agentic AI")
+    click.echo("=" * 50)
+    click.echo(f"  Request: {request_text}")
+    click.echo(f"  Max iterations: {max_iterations}")
+    click.echo("=" * 50)
+
+    try:
+        from dtumos.agentic.graph import run_optimization_sync, get_workflow_summary
+
+        click.echo("\n[PROCESSING] Running agentic workflow...")
+
+        result = run_optimization_sync(
+            request=request_text,
+            max_iterations=max_iterations,
+            fast_mode=fast,
+        )
+
+        # Display results
+        click.echo("\n[RESULT]")
+        click.echo("-" * 40)
+
+        phase = result.get("phase", "unknown")
+        if hasattr(phase, 'value'):
+            phase = phase.value
+
+        if phase == "completed":
+            click.echo(click.style("Status: Completed", fg='green'))
+        elif phase == "failed":
+            click.echo(click.style("Status: Failed", fg='red'))
+        else:
+            click.echo(f"Status: {phase}")
+
+        click.echo(f"Iterations: {result.get('iteration', 0) + 1}")
+
+        if result.get("algorithm_name"):
+            click.echo(f"Algorithm: {result.get('algorithm_name')}")
+
+        if result.get("best_metrics"):
+            click.echo("\nBest Metrics:")
+            for key, value in result["best_metrics"].items():
+                if isinstance(value, float):
+                    if "rate" in key.lower():
+                        click.echo(f"  {key}: {value:.1%}")
+                    else:
+                        click.echo(f"  {key}: {value:.2f}")
+                else:
+                    click.echo(f"  {key}: {value}")
+
+        if result.get("insights"):
+            click.echo("\nInsights:")
+            for insight in result["insights"][:3]:
+                click.echo(f"  - {insight}")
+
+        if result.get("recommendations"):
+            click.echo("\nRecommendations:")
+            for rec in result["recommendations"][:2]:
+                click.echo(f"  - {rec}")
+
+        if verbose and result.get("messages"):
+            click.echo("\n[MESSAGES]")
+            for msg in result["messages"][-5:]:
+                role = msg.get("role", "system")
+                content = msg.get("content", "")
+                click.echo(f"  [{role}] {content[:80]}...")
+
+        click.echo()
+        click.echo("=" * 50)
+
+    except ImportError as e:
+        click.echo(click.style(f"\n[ERROR] Agentic module not available: {e}", fg='red'))
+        click.echo("\nInstall with: pip install dtumos[agentic]")
+        click.echo("Required packages: langgraph, langchain-anthropic")
+
+    except Exception as e:
+        click.echo(click.style(f"\n[ERROR] {e}", fg='red'))
+        if verbose:
+            import traceback
+            click.echo(traceback.format_exc())
+
+
+@main.command()
+@click.option('--type', '-t', 'algo_type', default='all',
+              type=click.Choice(['dispatch', 'relocation', 'multimodal', 'all']),
+              help='Algorithm type to list')
+def algorithms(algo_type):
+    """List available algorithms."""
+    _ensure_project_root()
+
+    click.echo("\n[ALGORITHMS]")
+    click.echo("-" * 40)
+
+    # Built-in algorithms
+    click.echo("\nBuilt-in:")
+    click.echo("  dispatch:")
+    click.echo("    - in_order (FIFO dispatch)")
+    click.echo("    - ortools (Optimal matching)")
+
+    # Try to load registered algorithms
+    try:
+        from dtumos.agentic.registry import AlgorithmRegistry
+
+        if algo_type == "all":
+            registered = AlgorithmRegistry.list_all()
+        else:
+            registered = {algo_type: AlgorithmRegistry.list_by_type(algo_type)}
+
+        if any(registered.values()):
+            click.echo("\nRegistered:")
+            for atype, names in registered.items():
+                if names:
+                    click.echo(f"  {atype}:")
+                    for name in names:
+                        info = AlgorithmRegistry.get_info(atype, name)
+                        source = info.get("source", "user")
+                        click.echo(f"    - {name} ({source})")
+        else:
+            click.echo("\nNo custom algorithms registered.")
+
+    except ImportError:
+        click.echo("\n(Install dtumos[agentic] for custom algorithms)")
+
+
+@main.command()
+@click.argument('name')
+@click.option('--type', '-t', 'algo_type', required=True,
+              type=click.Choice(['dispatch', 'relocation', 'multimodal']),
+              help='Algorithm type')
+@click.option('--objective', '-o', required=True, help='Optimization objective')
+@click.option('--constraint', '-c', multiple=True, help='Constraints (can specify multiple)')
+def generate(name, algo_type, objective, constraint):
+    """Generate a new algorithm from specifications.
+
+    Example:
+
+        dtumos generate MyDispatcher -t dispatch -o "minimize wait time" -c "max pickup 10 min"
+    """
+    import asyncio
+
+    _ensure_project_root()
+
+    click.echo(f"\n[GENERATE] Creating {algo_type} algorithm: {name}")
+    click.echo(f"  Objective: {objective}")
+    if constraint:
+        click.echo(f"  Constraints: {', '.join(constraint)}")
+
+    try:
+        from dtumos.agentic.generator import AlgorithmGenerator
+
+        generator = AlgorithmGenerator()
+
+        result = generator.generate_sync(
+            algorithm_type=algo_type,
+            objective=objective,
+            constraints=list(constraint),
+            name=name,
+        )
+
+        if result.success:
+            click.echo(click.style("\n[SUCCESS] Algorithm generated!", fg='green'))
+            click.echo(f"  Name: {result.algorithm_name}")
+            click.echo(f"  Type: {result.algorithm_type}")
+
+            # Show code preview
+            click.echo("\nCode preview:")
+            click.echo("-" * 40)
+            lines = result.code.split('\n')[:20]
+            for line in lines:
+                click.echo(f"  {line}")
+            if len(result.code.split('\n')) > 20:
+                click.echo("  ...")
+
+            # Prompt to save
+            click.echo("\nTo register this algorithm, use:")
+            click.echo(f"  dtumos-mcp create_algorithm --name {name} --type {algo_type}")
+
+        else:
+            click.echo(click.style(f"\n[FAILED] {result.error}", fg='red'))
+
+    except ImportError as e:
+        click.echo(click.style(f"\n[ERROR] {e}", fg='red'))
+        click.echo("Install with: pip install dtumos[agentic]")
 
 
 def _ensure_project_root():

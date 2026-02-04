@@ -8,6 +8,49 @@
 
 ---
 
+## 폴더 구조 및 개발 워크플로우
+
+### 두 폴더의 역할
+
+| 폴더 | 역할 | 상태 |
+|------|------|------|
+| `modules/` | 레거시 코드 (시뮬레이션 핵심 로직) | 현재 실제 동작하는 코드 |
+| `src/dtumos/` | 새 패키지 구조 (pip install 가능) | 점진적 마이그레이션 중 |
+
+### 개발 워크플로우
+
+```
+1. modules/에서 새 기능 개발 및 테스트
+   └── 빠른 프로토타이핑, 기존 코드와 통합 용이
+
+2. 기능 안정화 후 src/dtumos/로 마이그레이션
+   └── Pydantic 스키마, 타입 힌트, 테스트 추가
+   └── pip install 가능한 패키지로 정리
+
+3. 마이그레이션 완료 시 modules/에서 해당 코드 제거
+```
+
+### 현재 마이그레이션 상태
+
+| 모듈 | modules/ | src/dtumos/ | 상태 |
+|------|----------|-------------|------|
+| engine | ✅ 사용중 | ⬚ | 미완료 |
+| routing | ✅ 사용중 | ⬚ | 미완료 |
+| dispatch | ✅ 사용중 | ⬚ | 미완료 |
+| preprocess | ✅ 사용중 | ⬚ | 미완료 |
+| analytics | ✅ 사용중 | ⬚ | 미완료 |
+| taxi mode | - | ✅ modes/taxi/ | 완료 |
+| core (base, schemas) | - | ✅ core/ | 완료 |
+| mcp | - | ✅ mcp/ | 완료 |
+| cli | - | ✅ cli/ | 완료 |
+| agentic | - | ✅ agentic/ | 완료 |
+| api | - | ✅ api/ | 완료 |
+
+> **Note**: 새로운 독립 기능(MCP, CLI, Agentic, API)은 바로 `src/dtumos/`에 개발.
+> 기존 시뮬레이션 로직 수정은 `modules/`에서 작업 후 추후 마이그레이션.
+
+---
+
 ## File Map
 
 ```
@@ -20,7 +63,7 @@ ENGINE:
   io_manager.py     - 9:generate_path_to_save, 60:checking_progress
 
 ROUTING:
-  osrm_client.py    - 42:osrm_routing_machine, 99:get_res, 17:get_session
+  osrm_client.py    - 42:osrm_routing_machine, 73:osrm_routing_batch, 283:osrm_duration_batch
   osrm_table.py     - NEW: Table API + aiohttp 클라이언트
   cache.py          - 36:LRUCache, 83:DiskCache, 167:MultiLevelCache, 252:cached_route
 
@@ -42,6 +85,22 @@ ANALYTICS:
 
 UTILS:
   distance_utils.py - 18:calculate_straight_distance, 52:filter_outside_region
+
+AGENTIC (src/dtumos/agentic/):
+  base_algorithms.py - BaseAlgorithm, DispatchAlgorithm, RelocationAlgorithm, MultimodalAlgorithm
+  schemas.py         - AlgorithmInput/Output, DispatchInput/Output (Pydantic)
+  registry.py        - AlgorithmRegistry (등록/조회/검색)
+  generator.py       - AlgorithmGenerator (LLM → Python 코드)
+  validator.py       - CodeValidator (AST 안전성 검증)
+  sandbox.py         - Sandbox (RestrictedPython 실행)
+  state.py           - DTUMOSState, WorkflowPhase
+  graph.py           - create_dtumos_graph, run_optimization
+  agents/            - PlannerAgent, DesignerAgent, SimulatorAgent, AnalyzerAgent
+
+API (src/dtumos/api/):
+  main.py            - FastAPI 앱, CORS, 라우터
+  websocket.py       - WebSocket 진행상황 스트리밍
+  routers/           - simulation.py, algorithm.py, agent.py
 ```
 
 ---
@@ -89,6 +148,7 @@ UTILS:
 | 18 | NaN 직렬화 수정 (JSON export) | ✅ |
 | 19 | 색상 팔레트 통일 (Trip.js/Report.js) | Done (Dashboard.js에서 통일) |
 | 20 | 반응형 레이아웃 추가 | Done (dashboard.css에 @media 추가) |
+| 21 | viz_ratio 옵션 (OSRM 호출 최적화) | ✅ |
 
 ### Phase F: Documentation (User Guide)
 | # | Task | Status |
@@ -99,6 +159,21 @@ UTILS:
 | 25 | MCP 연동 가이드 | ✅ |
 | 26 | API Reference | ✅ (기본) |
 | 27 | GitHub Pages 배포 (Actions) | ✅ |
+
+### Phase G: Agentic AI System
+| # | Task | Status |
+|---|------|--------|
+| 28 | Base Algorithm Classes | ✅ |
+| 29 | Algorithm I/O Schemas (Pydantic) | ✅ |
+| 30 | Algorithm Registry | ✅ |
+| 31 | Code Generator + Validator | ✅ |
+| 32 | Sandbox Execution | ✅ |
+| 33 | LangGraph Agents | ✅ |
+| 34 | MCP Tools 확장 | ✅ |
+| 35 | CLI `dtumos agent` 명령 | ✅ |
+| 36 | REST API (FastAPI) | ✅ |
+| 37 | React Agent UI | ✅ |
+| 38 | Docker Compose 배포 | ✅ |
 
 > **Note**: 새 기능 추가 시 반드시 User Guide도 함께 업데이트할 것!
 > 문서 위치: `docs/` (mdBook)
@@ -149,6 +224,37 @@ After:  Batched /table 호출 → ~15초 (목표)
 | Table + aiohttp | 36K | ~30분 |
 | + Chunk 최적화 | 120 | ~1분 |
 | + 다중 인스턴스 | 120 | ~15초 |
+
+### viz_ratio 옵션 (시각화 비율 최적화)
+
+```
+[Before] 모든 배차 → Route API (geometry + duration) → trip.json 100%
+
+[After]  모든 배차 → viz_ratio% → Route API (geometry + duration) → trip.json
+                  → (1-viz_ratio)% → Duration-only API → trip.json 스킵
+```
+
+**핵심 아이디어:**
+- viz_ratio=0.1 → Route API 호출 90% 감소, trip.json 크기 90% 감소
+- 시뮬레이션 정확도는 100% 유지 (모든 차량의 duration 계산)
+- Duration-only API: `overview=false` 파라미터로 geometry 생성 스킵
+
+**설정 방법:**
+```python
+# config.py
+VIZ_RATIO = 0.1  # 10%만 시각화
+
+# CLI
+dtumos run --viz-ratio 0.1
+```
+
+**예상 효과:**
+| 지표 | viz_ratio=1.0 | viz_ratio=0.1 |
+|------|---------------|---------------|
+| Route API (full) | 100% | 10% |
+| Duration-only API | 0% | 90% |
+| trip.json 크기 | 100% | ~10% |
+| 시뮬레이션 정확도 | 100% | 100% |
 
 ---
 
@@ -346,7 +452,149 @@ def get_simulation_summary():
 
 ---
 
+## Agentic AI System (Phase G)
+
+### 패키지 구조
+
+```
+src/dtumos/agentic/              <- 에이전트 시스템
+├── __init__.py                  - 패키지 exports
+├── base_algorithms.py           - BaseAlgorithm, DispatchAlgorithm, RelocationAlgorithm, MultimodalAlgorithm
+├── schemas.py                   - AlgorithmInput/Output, DispatchInput/Output (Pydantic)
+├── registry.py                  - AlgorithmRegistry (등록/조회)
+├── builtins.py                  - FIFODispatcher, NearestDispatcher, ORToolsDispatcher
+├── templates/                   - 알고리즘 템플릿
+│   ├── dispatch.py              - DISPATCH_TEMPLATE, DISPATCH_PATTERNS
+│   ├── relocation.py            - RELOCATION_TEMPLATE
+│   └── multimodal.py            - MULTIMODAL_TEMPLATE
+├── generator.py                 - AlgorithmGenerator (LLM → Python)
+├── validator.py                 - CodeValidator (AST 검증)
+├── sandbox.py                   - Sandbox (RestrictedPython)
+├── state.py                     - DTUMOSState, WorkflowPhase
+├── graph.py                     - LangGraph 워크플로우
+└── agents/                      - LangGraph 에이전트
+    ├── planner.py               - PlannerAgent (요구사항 분석)
+    ├── designer.py              - DesignerAgent (알고리즘 생성)
+    ├── simulator.py             - SimulatorAgent (시뮬레이션 실행)
+    └── analyzer.py              - AnalyzerAgent (결과 분석)
+
+src/dtumos/api/                  <- REST API
+├── main.py                      - FastAPI 앱
+├── websocket.py                 - WebSocket 스트리밍
+└── routers/
+    ├── simulation.py            - /api/simulation/*
+    ├── algorithm.py             - /api/algorithm/*
+    └── agent.py                 - /api/agent/*
+
+.claude/skills/                  <- Claude Code SKILL
+├── simulate.md                  - /simulate 명령
+├── optimize.md                  - /optimize 명령
+└── compare.md                   - /compare 명령
+
+visualization/simulation/src/components/  <- Agent UI
+├── Chat.js                      - 에이전트 대화 인터페이스
+├── AlgorithmEditor.js           - 알고리즘 코드 편집기
+└── Experiments.js               - A/B 테스트 대시보드
+```
+
+### CLI 사용법
+
+```bash
+# 자연어로 알고리즘 최적화
+dtumos agent "대기시간 5분 이내로 유지하는 배차 알고리즘 만들어줘"
+
+# 등록된 알고리즘 목록
+dtumos algorithms
+
+# 알고리즘 생성
+dtumos generate --type dispatch --name MyAlgorithm --objective "minimize wait time"
+```
+
+### MCP 도구
+
+| 도구 | 설명 |
+|------|------|
+| `run_simulation` | 시뮬레이션 실행 (region 파라미터 추가) |
+| `run_experiment` | A/B 테스트 실행 |
+| `optimize_algorithm` | 알고리즘 자동 최적화 |
+| `list_algorithms` | 등록된 알고리즘 목록 |
+| `create_algorithm` | 새 알고리즘 등록 |
+
+### REST API
+
+```bash
+# 서버 시작
+dtumos api --port 8000
+
+# 또는 Docker
+docker-compose up api
+
+# 엔드포인트
+GET  /api/simulation/list
+POST /api/simulation/run
+POST /api/algorithm/generate
+POST /api/agent/optimize
+WS   /api/agent/ws/{task_id}
+```
+
+### React Agent UI
+
+App.js에서 3개 탭 제공:
+- **Simulation**: 지도 애니메이션 + 실시간 통계
+- **Dashboard**: Service/Fleet 차트
+- **Agent**: Chat UI + Experiments (A/B 테스트)
+
+### 알고리즘 개발 가이드
+
+```python
+from dtumos.agentic import DispatchAlgorithm, AlgorithmRegistry
+
+@AlgorithmRegistry.register("dispatch")
+class MyDispatcher(DispatchAlgorithm):
+    """Custom dispatch algorithm."""
+
+    def dispatch(self, requests, vehicles, cost_matrix, constraints):
+        # 구현
+        assignments = []
+        for i, req in enumerate(requests):
+            best_vehicle = self._find_best(req, vehicles, cost_matrix)
+            assignments.append((i, best_vehicle))
+        return assignments
+
+    def validate_input(self, input_data):
+        return len(input_data.requests) > 0
+```
+
+### 의존성 설치
+
+```bash
+# Agentic 기능 (LangGraph, RestrictedPython)
+pip install -e ".[agentic]"
+
+# API 기능 (FastAPI, Celery, Redis)
+pip install -e ".[api]"
+
+# 전체 설치
+pip install -e ".[all]"
+```
+
+### Docker 배포
+
+```bash
+# API + Redis + Worker
+docker-compose up -d
+
+# OSRM 포함
+docker-compose --profile osrm up -d
+
+# React 시각화 포함
+docker-compose --profile viz up -d
+```
+
+---
+
 ## References
 
 - 논문: `papers/sulaiman_paper_1.pdf` - OSRM 최적화 10.8x 속도 향상
 - OSRM Table API: https://project-osrm.org/docs/v5.24.0/api/#table-service
+- LangGraph: https://langchain-ai.github.io/langgraph/

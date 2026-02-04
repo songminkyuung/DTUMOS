@@ -7,6 +7,9 @@ import Report from './components/Report';
 import Splash from './components/Splash';
 import Navigation from './components/Navigation';
 import Dashboard from './components/Dashboard';
+import Chat from './components/Chat';
+import Experiments from './components/Experiments';
+import AlgorithmEditor from './components/AlgorithmEditor';
 import './css/app.css';
 
 const getRestData = async (dataName) => {
@@ -188,6 +191,17 @@ const App = () => {
               minTime={minTime}
               maxTime={maxTime}
             />
+          )}
+
+          {activeTab === 'agent' && (
+            <div className="agent-view">
+              <div className="agent-main">
+                <Chat onSimulationStart={(simId) => console.log('Started:', simId)} />
+              </div>
+              <div className="agent-sidebar">
+                <Experiments />
+              </div>
+            </div>
           )}
         </>
       )}

@@ -2,6 +2,7 @@
 DTUMOS MCP Server - Model Context Protocol server for LLM integration.
 
 This server provides tools for running and analyzing urban mobility simulations.
+Extended with agentic AI capabilities for algorithm generation and optimization.
 
 Usage:
     # As a module
@@ -9,6 +10,18 @@ Usage:
 
     # Or via the installed command
     dtumos-mcp
+
+Tools:
+    - run_simulation: Run simulation with specified parameters
+    - run_experiment: Run A/B experiments with multiple algorithms
+    - optimize_algorithm: Auto-generate optimized algorithms
+    - list_algorithms: List available algorithms
+    - create_algorithm: Create and register custom algorithm
+    - list_simulations: List simulation results
+    - get_simulation_summary: Get summary statistics
+    - analyze_simulation: Analyze results with insights
+    - compare_simulations: Compare two simulations
+    - get_config: Get current configuration
 """
 
 import os
@@ -16,7 +29,7 @@ import sys
 import json
 import asyncio
 from pathlib import Path
-from typing import Any
+from typing import Any, List, Dict
 
 # MCP SDK imports
 from mcp.server import Server
@@ -59,6 +72,11 @@ async def list_tools() -> list[Tool]:
             inputSchema={
                 "type": "object",
                 "properties": {
+                    "region": {
+                        "type": "string",
+                        "description": "Target region (e.g., 'Gangnam', 'Seongnam'). Default: Seongnam",
+                        "default": "Seongnam, South Korea"
+                    },
                     "taxis": {
                         "type": "integer",
                         "description": "Number of taxis (default: 100)",
@@ -76,9 +94,13 @@ async def list_tools() -> list[Tool]:
                     },
                     "dispatch_mode": {
                         "type": "string",
-                        "enum": ["in_order", "ortools"],
-                        "description": "Dispatch algorithm",
+                        "enum": ["in_order", "ortools", "custom"],
+                        "description": "Dispatch algorithm. Use 'custom' with algorithm_name to use a registered algorithm.",
                         "default": "in_order"
+                    },
+                    "algorithm_name": {
+                        "type": "string",
+                        "description": "Name of custom algorithm (required when dispatch_mode='custom')"
                     },
                     "fast_routing": {
                         "type": "boolean",
@@ -87,6 +109,114 @@ async def list_tools() -> list[Tool]:
                     }
                 },
                 "required": []
+            }
+        ),
+        Tool(
+            name="run_experiment",
+            description="Run A/B experiment comparing multiple algorithms or configurations.",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "name": {
+                        "type": "string",
+                        "description": "Experiment name",
+                        "default": "experiment"
+                    },
+                    "algorithms": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "List of algorithm names to compare (e.g., ['in_order', 'ortools'])"
+                    },
+                    "taxis": {
+                        "type": "integer",
+                        "description": "Number of taxis",
+                        "default": 100
+                    },
+                    "time_start": {
+                        "type": "integer",
+                        "description": "Start time in minutes",
+                        "default": 1080
+                    },
+                    "time_end": {
+                        "type": "integer",
+                        "description": "End time in minutes",
+                        "default": 1440
+                    }
+                },
+                "required": ["algorithms"]
+            }
+        ),
+        Tool(
+            name="optimize_algorithm",
+            description="Auto-generate an optimized algorithm based on objectives and constraints.",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "objective": {
+                        "type": "string",
+                        "description": "Optimization objective (e.g., 'minimize wait time', 'maximize utilization')"
+                    },
+                    "constraints": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "List of constraints (e.g., ['max pickup time 10 min', 'utilization > 60%'])"
+                    },
+                    "algorithm_type": {
+                        "type": "string",
+                        "enum": ["dispatch", "relocation", "multimodal"],
+                        "description": "Type of algorithm to generate",
+                        "default": "dispatch"
+                    },
+                    "max_iterations": {
+                        "type": "integer",
+                        "description": "Maximum optimization iterations",
+                        "default": 3
+                    }
+                },
+                "required": ["objective"]
+            }
+        ),
+        Tool(
+            name="list_algorithms",
+            description="List all available algorithms (built-in and custom).",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "algorithm_type": {
+                        "type": "string",
+                        "enum": ["dispatch", "relocation", "multimodal", "all"],
+                        "description": "Filter by algorithm type",
+                        "default": "all"
+                    }
+                },
+                "required": []
+            }
+        ),
+        Tool(
+            name="create_algorithm",
+            description="Create and register a custom algorithm from code.",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "name": {
+                        "type": "string",
+                        "description": "Algorithm name"
+                    },
+                    "algorithm_type": {
+                        "type": "string",
+                        "enum": ["dispatch", "relocation", "multimodal"],
+                        "description": "Type of algorithm"
+                    },
+                    "code": {
+                        "type": "string",
+                        "description": "Python code defining the algorithm class"
+                    },
+                    "description": {
+                        "type": "string",
+                        "description": "Algorithm description"
+                    }
+                },
+                "required": ["name", "algorithm_type", "code"]
             }
         ),
         Tool(
@@ -174,6 +304,14 @@ async def call_tool(name: str, arguments: dict[str, Any]) -> list[TextContent]:
 
     if name == "run_simulation":
         return await _run_simulation(arguments)
+    elif name == "run_experiment":
+        return await _run_experiment(arguments)
+    elif name == "optimize_algorithm":
+        return await _optimize_algorithm(arguments)
+    elif name == "list_algorithms":
+        return await _list_algorithms(arguments)
+    elif name == "create_algorithm":
+        return await _create_algorithm(arguments)
     elif name == "list_simulations":
         return await _list_simulations(arguments)
     elif name == "get_simulation_summary":
@@ -197,10 +335,12 @@ async def _run_simulation(args: dict) -> list[TextContent]:
     if sys.platform == 'win32':
         asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
 
+    region = args.get("region", "Seongnam, South Korea")
     taxis = args.get("taxis", 100)
     time_start = args.get("time_start", 1080)
     time_end = args.get("time_end", 1440)
     dispatch_mode = args.get("dispatch_mode", "in_order")
+    algorithm_name = args.get("algorithm_name")
     fast_routing = args.get("fast_routing", False)
 
     try:
@@ -214,7 +354,7 @@ async def _run_simulation(args: dict) -> list[TextContent]:
 
         # Build config
         configs = base_configs.copy()
-        configs['target_region'] = 'Seongnam, South Korea'
+        configs['target_region'] = region
         configs['base_date'] = '2024-04-18'
         configs['relocation_region'] = 'seongnam'
         configs['additional_path'] = 'scenario_base'
@@ -571,6 +711,195 @@ async def _compare_simulations(args: dict) -> list[TextContent]:
         comparison["error"] = str(e)
 
     return [TextContent(type="text", text=json.dumps(comparison, indent=2, ensure_ascii=False))]
+
+
+async def _run_experiment(args: dict) -> list[TextContent]:
+    """Run A/B experiment comparing multiple algorithms."""
+    name = args.get("name", "experiment")
+    algorithms = args.get("algorithms", ["in_order", "ortools"])
+    taxis = args.get("taxis", 100)
+    time_start = args.get("time_start", 1080)
+    time_end = args.get("time_end", 1440)
+
+    results = {
+        "experiment_name": name,
+        "algorithms": algorithms,
+        "configuration": {
+            "taxis": taxis,
+            "time_range": f"{time_start//60:02d}:00 - {time_end//60:02d}:00"
+        },
+        "results": {},
+        "comparison": {}
+    }
+
+    try:
+        for algo in algorithms:
+            # Run simulation for each algorithm
+            sim_args = {
+                "taxis": taxis,
+                "time_start": time_start,
+                "time_end": time_end,
+                "dispatch_mode": algo if algo in ["in_order", "ortools"] else "custom",
+                "algorithm_name": algo if algo not in ["in_order", "ortools"] else None,
+                "fast_routing": True  # Use fast mode for experiments
+            }
+
+            sim_result = await _run_simulation(sim_args)
+            sim_data = json.loads(sim_result[0].text)
+
+            results["results"][algo] = {
+                "simulation_id": sim_data.get("simulation_id"),
+                "success_rate": sim_data.get("results", {}).get("success_rate"),
+                "failed_passengers": sim_data.get("results", {}).get("failed_passengers", 0)
+            }
+
+        # Compare results
+        if len(results["results"]) >= 2:
+            algo_names = list(results["results"].keys())
+            best_algo = min(algo_names, key=lambda a: results["results"][a].get("failed_passengers", float("inf")))
+            results["comparison"] = {
+                "winner": best_algo,
+                "reason": f"Lowest failed passengers: {results['results'][best_algo].get('failed_passengers')}"
+            }
+
+    except Exception as e:
+        results["error"] = str(e)
+
+    return [TextContent(type="text", text=json.dumps(results, indent=2, ensure_ascii=False))]
+
+
+async def _optimize_algorithm(args: dict) -> list[TextContent]:
+    """Auto-generate optimized algorithm using agentic workflow."""
+    objective = args.get("objective", "minimize wait time")
+    constraints = args.get("constraints", [])
+    algorithm_type = args.get("algorithm_type", "dispatch")
+    max_iterations = args.get("max_iterations", 3)
+
+    try:
+        from dtumos.agentic.graph import run_optimization, get_workflow_summary
+
+        # Run optimization workflow
+        result = await run_optimization(
+            request=f"{objective}. Constraints: {', '.join(constraints) if constraints else 'none'}",
+            max_iterations=max_iterations,
+            fast_mode=True,
+        )
+
+        response = {
+            "status": str(result.get("phase", "unknown")),
+            "iterations": result.get("iteration", 0) + 1,
+            "algorithm_name": result.get("algorithm_name"),
+            "objective": objective,
+            "constraints": constraints,
+            "best_metrics": result.get("best_metrics", {}),
+            "insights": result.get("insights", []),
+            "recommendations": result.get("recommendations", []),
+        }
+
+        # Include algorithm code if generated
+        if result.get("best_algorithm"):
+            response["algorithm_code_preview"] = result["best_algorithm"][:500] + "..."
+
+        return [TextContent(type="text", text=json.dumps(response, indent=2, ensure_ascii=False))]
+
+    except ImportError:
+        return [TextContent(type="text", text=json.dumps({
+            "error": "Agentic module not available. Install with: pip install dtumos[agentic]"
+        }, indent=2))]
+    except Exception as e:
+        return [TextContent(type="text", text=json.dumps({
+            "error": str(e)
+        }, indent=2))]
+
+
+async def _list_algorithms(args: dict) -> list[TextContent]:
+    """List available algorithms."""
+    algorithm_type = args.get("algorithm_type", "all")
+
+    try:
+        from dtumos.agentic.registry import AlgorithmRegistry
+
+        if algorithm_type == "all":
+            algorithms = AlgorithmRegistry.list_all()
+        else:
+            algorithms = {algorithm_type: AlgorithmRegistry.list_by_type(algorithm_type)}
+
+        # Add built-in algorithms info
+        result = {
+            "builtin": {
+                "dispatch": ["in_order", "ortools"],
+                "relocation": [],
+                "multimodal": []
+            },
+            "registered": algorithms,
+            "total": sum(len(v) for v in algorithms.values())
+        }
+
+        return [TextContent(type="text", text=json.dumps(result, indent=2))]
+
+    except ImportError:
+        # Fallback if agentic module not available
+        result = {
+            "builtin": {
+                "dispatch": ["in_order", "ortools"],
+                "relocation": [],
+                "multimodal": []
+            },
+            "registered": {},
+            "note": "Install dtumos[agentic] for custom algorithm support"
+        }
+        return [TextContent(type="text", text=json.dumps(result, indent=2))]
+
+
+async def _create_algorithm(args: dict) -> list[TextContent]:
+    """Create and register a custom algorithm."""
+    name = args.get("name")
+    algorithm_type = args.get("algorithm_type")
+    code = args.get("code")
+    description = args.get("description", "")
+
+    if not all([name, algorithm_type, code]):
+        return [TextContent(type="text", text=json.dumps({
+            "error": "Missing required parameters: name, algorithm_type, code"
+        }, indent=2))]
+
+    try:
+        from dtumos.agentic.validator import CodeValidator
+        from dtumos.agentic.registry import AlgorithmRegistry
+
+        # Validate code
+        validator = CodeValidator()
+        is_valid, errors = validator.validate(code)
+
+        if not is_valid:
+            return [TextContent(type="text", text=json.dumps({
+                "status": "validation_failed",
+                "errors": errors
+            }, indent=2))]
+
+        # Register algorithm
+        algo_class = AlgorithmRegistry.register_generated(
+            code=code,
+            name=name,
+            algo_type=algorithm_type,
+        )
+
+        return [TextContent(type="text", text=json.dumps({
+            "status": "success",
+            "name": name,
+            "type": algorithm_type,
+            "class_name": algo_class.__name__,
+            "message": f"Algorithm '{name}' registered successfully"
+        }, indent=2))]
+
+    except ImportError:
+        return [TextContent(type="text", text=json.dumps({
+            "error": "Agentic module not available. Install with: pip install dtumos[agentic]"
+        }, indent=2))]
+    except Exception as e:
+        return [TextContent(type="text", text=json.dumps({
+            "error": str(e)
+        }, indent=2))]
 
 
 # ============== Resources ==============

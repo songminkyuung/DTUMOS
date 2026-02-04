@@ -56,13 +56,28 @@ dev = [
 mcp = [
     "mcp>=0.1.0",
 ]
+agentic = [
+    "langgraph>=0.2.0",
+    "langchain-anthropic>=0.2.0",
+    "langchain-core>=0.3.0",
+    "RestrictedPython>=7.0",
+]
+api = [
+    "fastapi>=0.111.0",
+    "uvicorn>=0.30.0",
+    "celery>=5.4.0",
+    "redis>=5.0.0",
+    "websockets>=12.0",
+    "sse-starlette>=2.0.0",
+]
 all = [
-    "dtumos[dev,mcp]",
+    "dtumos[dev,mcp,agentic,api]",
 ]
 
 [project.scripts]
 dtumos = "dtumos.cli.main:main"
 dtumos-mcp = "dtumos.mcp.server:run"
+dtumos-api = "dtumos.api.main:main"
 
 [project.urls]
 Homepage = "https://github.com/DTUMOS/DTUMOS_v2"

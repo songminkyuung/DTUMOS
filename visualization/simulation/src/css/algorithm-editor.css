@@ -1,0 +1,146 @@
+/* Algorithm Editor Styles */
+
+.algorithm-editor {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background: #1a1a2e;
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.editor-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 12px 16px;
+  background: #16213e;
+  border-bottom: 1px solid #0f3460;
+}
+
+.editor-info {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+
+.name-input {
+  padding: 8px 12px;
+  border: 1px solid #0f3460;
+  border-radius: 4px;
+  background: #1a1a2e;
+  color: #fff;
+  font-size: 0.9rem;
+  width: 200px;
+}
+
+.editor-info select {
+  padding: 8px 12px;
+  border: 1px solid #0f3460;
+  border-radius: 4px;
+  background: #1a1a2e;
+  color: #fff;
+  font-size: 0.9rem;
+}
+
+.editor-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.editor-actions button {
+  padding: 8px 16px;
+  border: 1px solid #0f3460;
+  border-radius: 4px;
+  background: #1a1a2e;
+  color: #8892b0;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.editor-actions button:hover {
+  background: #0f3460;
+  color: #fff;
+}
+
+.editor-actions .save-btn {
+  background: #e94560;
+  border-color: #e94560;
+  color: #fff;
+}
+
+.editor-actions .save-btn:hover {
+  background: #d63454;
+}
+
+/* Validation result */
+.validation-result {
+  padding: 12px 16px;
+  border-bottom: 1px solid #0f3460;
+}
+
+.validation-result.valid {
+  background: rgba(46, 160, 67, 0.1);
+}
+
+.validation-result.invalid {
+  background: rgba(233, 69, 96, 0.1);
+}
+
+.validation-status {
+  font-weight: 600;
+  margin-right: 12px;
+}
+
+.valid .validation-status {
+  color: #2ea043;
+}
+
+.invalid .validation-status {
+  color: #e94560;
+}
+
+.error-list, .warning-list {
+  margin: 8px 0 0 0;
+  padding-left: 20px;
+  font-size: 0.85rem;
+}
+
+.error-list li {
+  color: #e94560;
+}
+
+.warning-list li {
+  color: #f0ad4e;
+}
+
+/* Code editor */
+.code-editor {
+  flex: 1;
+  padding: 16px;
+  border: none;
+  background: #1a1a2e;
+  color: #ccd6f6;
+  font-family: 'SF Mono', 'Fira Code', 'Consolas', monospace;
+  font-size: 14px;
+  line-height: 1.6;
+  resize: none;
+  outline: none;
+  tab-size: 4;
+}
+
+.code-editor:focus {
+  outline: none;
+}
+
+/* Footer */
+.editor-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 16px;
+  padding: 8px 16px;
+  background: #16213e;
+  border-top: 1px solid #0f3460;
+  font-size: 0.8rem;
+  color: #8892b0;
+}

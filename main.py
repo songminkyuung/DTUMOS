@@ -55,6 +55,7 @@ def build_simul_configs():
     configs['add_board_time'] = cfg.ADD_BOARD_TIME
     configs['add_disembark_time'] = cfg.ADD_DISEMBARK_TIME
     configs['fast_routing'] = cfg.FAST_ROUTING
+    configs['viz_ratio'] = cfg.VIZ_RATIO
     # Mapbox 설정
     configs['mapbox_token'] = cfg.MAPBOX_TOKEN
     configs['mapbox_style'] = cfg.MAPBOX_STYLE

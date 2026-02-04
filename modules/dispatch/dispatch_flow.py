@@ -4,7 +4,7 @@ import pandas as pd
 import numpy as np 
 from multiprocess import Pool
 
-from modules.routing.osrm_client import osrm_routing_machine, osrm_routing_batch, print_routing_mode
+from modules.routing.osrm_client import osrm_routing_machine, osrm_routing_batch, osrm_duration_batch, print_routing_mode
 from modules.utils.distance_utils import calculate_straight_distance
 
 
@@ -133,39 +133,98 @@ def address_current_active_vehicle(current_active_vehicle, time, save_path, simu
     O = current_active_vehicle[['lat', 'lon', 'P_ride_lat', 'P_ride_lon']].values
     D = current_active_vehicle[['P_ride_lat', 'P_ride_lon', 'P_alight_lat', 'P_alight_lon']].values
 
-    # Get routing results - use fast mode if enabled
+    n_trips = len(current_active_vehicle)
+    viz_ratio = simul_configs.get('viz_ratio', 1.0)
     use_fast_routing = simul_configs.get('fast_routing', False)
+
+    # Initialize results
+    routing_result_O = [None] * n_trips
+    routing_result_D = [None] * n_trips
 
     if use_fast_routing:
         # Fast mode: straight lines instead of OSRM
         routing_result_O = [_fast_route(o) for o in O]
         routing_result_D = [_fast_route(d) for d in D]
-    else:
-        # Normal mode: OSRM routing with parallel execution
+    elif viz_ratio >= 1.0:
+        # Full visualization: all routes get geometry
         routing_result_O = osrm_routing_batch(O.tolist())
         routing_result_D = osrm_routing_batch(D.tolist())
 
-    # Safety check: replace any None with fallback
-    for idx in range(len(routing_result_O)):
-        if routing_result_O[idx] is None:
-            routing_result_O[idx] = _fast_route(O[idx])
-        if routing_result_D[idx] is None:
-            routing_result_D[idx] = _fast_route(D[idx])
+        # Safety check: replace any None with fallback
+        for idx in range(n_trips):
+            if routing_result_O[idx] is None:
+                routing_result_O[idx] = _fast_route(O[idx])
+            if routing_result_D[idx] is None:
+                routing_result_D[idx] = _fast_route(D[idx])
+    else:
+        # Partial visualization: sample routes for geometry, rest get duration-only
+        if viz_ratio <= 0:
+            viz_indices = set()
+        else:
+            n_viz = max(1, int(n_trips * viz_ratio))
+            viz_indices = set(np.random.choice(n_trips, n_viz, replace=False))
+
+        non_viz_indices = set(range(n_trips)) - viz_indices
+
+        # Visualization routes: full geometry via Route API
+        viz_O_coords = [(idx, O[idx].tolist()) for idx in sorted(viz_indices)]
+        viz_D_coords = [(idx, D[idx].tolist()) for idx in sorted(viz_indices)]
+
+        if viz_O_coords:
+            viz_O_results = osrm_routing_batch([c[1] for c in viz_O_coords])
+            viz_D_results = osrm_routing_batch([c[1] for c in viz_D_coords])
+
+            for (idx, _), result in zip(viz_O_coords, viz_O_results):
+                routing_result_O[idx] = result if result else _fast_route(O[idx])
+            for (idx, _), result in zip(viz_D_coords, viz_D_results):
+                routing_result_D[idx] = result if result else _fast_route(D[idx])
+
+        # Non-visualization routes: duration-only API (no geometry)
+        non_viz_O_coords = [(idx, O[idx].tolist()) for idx in sorted(non_viz_indices)]
+        non_viz_D_coords = [(idx, D[idx].tolist()) for idx in sorted(non_viz_indices)]
+
+        if non_viz_O_coords:
+            non_viz_O_results = osrm_duration_batch([c[1] for c in non_viz_O_coords])
+            non_viz_D_results = osrm_duration_batch([c[1] for c in non_viz_D_coords])
+
+            for (idx, coords), dur_result in zip(non_viz_O_coords, non_viz_O_results):
+                if dur_result:
+                    routing_result_O[idx] = {
+                        'route': [[coords[1], coords[0]], [coords[3], coords[2]]],
+                        'timestamp': [0, dur_result['duration']],
+                        'duration': dur_result['duration'],
+                        'distance': dur_result['distance']
+                    }
+                else:
+                    routing_result_O[idx] = _fast_route(O[idx])
+
+            for (idx, coords), dur_result in zip(non_viz_D_coords, non_viz_D_results):
+                if dur_result:
+                    routing_result_D[idx] = {
+                        'route': [[coords[1], coords[0]], [coords[3], coords[2]]],
+                        'timestamp': [0, dur_result['duration']],
+                        'duration': dur_result['duration'],
+                        'distance': dur_result['distance']
+                    }
+                else:
+                    routing_result_D[idx] = _fast_route(D[idx])
 
     # Apply ETA model if available
-    if simul_configs['eta_model'] is not None: 
+    if simul_configs['eta_model'] is not None:
         eta_result_O = change_travel_time_to_eta_result(O, time, simul_configs)
         eta_result_D = change_travel_time_to_eta_result(D, time, simul_configs)
-        
-        for idx in range(len(current_active_vehicle)):
+
+        for idx in range(n_trips):
             # Adjust origin timestamps
             target_timestamp_O = np.array(routing_result_O[idx]['timestamp'])
-            revision_timestamp_O = ((target_timestamp_O / max(target_timestamp_O)) * eta_result_O[idx]).tolist()
+            max_ts_O = max(target_timestamp_O) if max(target_timestamp_O) > 0 else 1
+            revision_timestamp_O = ((target_timestamp_O / max_ts_O) * eta_result_O[idx]).tolist()
             routing_result_O[idx]['timestamp'] = revision_timestamp_O
 
             # Adjust destination timestamps
             target_timestamp_D = np.array(routing_result_D[idx]['timestamp'])
-            revision_timestamp_D = ((target_timestamp_D / max(target_timestamp_D)) * eta_result_D[idx]).tolist()
+            max_ts_D = max(target_timestamp_D) if max(target_timestamp_D) > 0 else 1
+            revision_timestamp_D = ((target_timestamp_D / max_ts_D) * eta_result_D[idx]).tolist()
             routing_result_D[idx]['timestamp'] = revision_timestamp_D
 
     # Add boarding time
@@ -173,14 +232,14 @@ def address_current_active_vehicle(current_active_vehicle, time, save_path, simu
         routing_result_D[idx]['timestamp'] = (
             np.array(routing_result_D[idx]['timestamp']) + simul_configs['add_board_time']
         ).tolist()
-    
-    # Update disembark time
+
+    # Update disembark time (critical for simulation accuracy)
     current_active_vehicle['P_disembark_time'] = [
-        time + o['timestamp'][-1] + d['timestamp'][-1] 
+        time + o['timestamp'][-1] + d['timestamp'][-1]
         for o, d in zip(routing_result_O, routing_result_D)
     ]
     current_active_vehicle['P_disembark_time'] += simul_configs['add_disembark_time']
-    
+
     # Save vehicle marker data
     vehicle_marker_inf = current_active_vehicle[
         current_active_vehicle['temporary_stopTime'] != time
@@ -188,13 +247,13 @@ def address_current_active_vehicle(current_active_vehicle, time, save_path, simu
     vehicle_marker_inf = vehicle_marker_inf[
         ~vehicle_marker_inf['temporary_stopTime'].isna()
     ].reset_index(drop=True)
-    
+
     if len(vehicle_marker_inf) >= 1:
         vehicle_marker_inf = [
             {
-                'vehicle_id': row['vehicle_id'], 
+                'vehicle_id': row['vehicle_id'],
                 'cartype': row['cartype'],
-                'location': [row['lon'], row['lat']], 
+                'location': [row['lon'], row['lat']],
                 'timestamp': [row['temporary_stopTime'], time]
             }
             for _, row in vehicle_marker_inf.iterrows()
@@ -205,11 +264,11 @@ def address_current_active_vehicle(current_active_vehicle, time, save_path, simu
     # Save passenger marker data
     passenger_marker_inf = current_active_vehicle[['P_ID', 'P_ride_lat', 'P_ride_lon', 'P_request_time']]
     passenger_marker_inf['P_ride_time'] = [o['timestamp'][-1] + time for o in routing_result_O]
-    
+
     if len(passenger_marker_inf) >= 1:
         passenger_marker_inf = [
             {
-                'passenger_id': row['P_ID'], 
+                'passenger_id': row['P_ID'],
                 'status': 1,
                 'location': [row['P_ride_lon'], row['P_ride_lat']],
                 'timestamp': [row['P_request_time'], row['P_ride_time']]
@@ -219,52 +278,54 @@ def address_current_active_vehicle(current_active_vehicle, time, save_path, simu
         save_json_data(passenger_marker_inf, save_path=save_path, file_name='passenger_marker')
     del passenger_marker_inf
 
-    # Save trip data
-    O_route = [o['route'] for o in routing_result_O]
-    D_route = [d['route'] for d in routing_result_D]
-    O_timestamp = [list(np.array(o['timestamp']) + time) for o in routing_result_O]
-    D_timestamp = [
-        list(np.array(d['timestamp']) + o_timestamp[-1]) 
-        for d, o_timestamp in zip(routing_result_D, O_timestamp)
+    # Save trip data - only for visualization routes (routes with > 2 points)
+    # Filter trips that have full route geometry (viz_ratio sampling)
+    trip_inf = current_active_vehicle[['vehicle_id', 'P_ID', 'cartype']].copy()
+    trip_inf['O_route'] = [o['route'] for o in routing_result_O]
+    trip_inf['D_route'] = [d['route'] for d in routing_result_D]
+    trip_inf['O_timestamp'] = [list(np.array(o['timestamp']) + time) for o in routing_result_O]
+    trip_inf['D_timestamp'] = [
+        list(np.array(d['timestamp']) + o_timestamp[-1])
+        for d, o_timestamp in zip(routing_result_D, trip_inf['O_timestamp'])
     ]
 
-    trip_inf = current_active_vehicle[['vehicle_id', 'P_ID', 'cartype']]
-    trip_inf['O_route'] = O_route
-    trip_inf['D_route'] = D_route
-    trip_inf['O_timestamp'] = O_timestamp
-    trip_inf['D_timestamp'] = D_timestamp
+    # Only save trips with actual route geometry (> 2 points means full OSRM route)
+    if viz_ratio < 1.0 and not use_fast_routing:
+        # Filter to only visualization routes
+        trip_inf['has_geometry'] = [len(o['route']) > 2 for o in routing_result_O]
+        trip_inf = trip_inf[trip_inf['has_geometry']].drop(columns=['has_geometry'])
 
     # Create separate trip records for origin and destination
     trip_inf_O = [
         {
-            'vehicle_id': row['vehicle_id'], 
-            'cartype': row['cartype'], 
-            'passenger_id': row['P_ID'], 
+            'vehicle_id': row['vehicle_id'],
+            'cartype': row['cartype'],
+            'passenger_id': row['P_ID'],
             'board': 0,
-            'trip': row['O_route'], 
+            'trip': row['O_route'],
             'timestamp': row['O_timestamp']
         }
         for _, row in trip_inf.iterrows()
     ]
-    
+
     trip_inf_D = [
         {
-            'vehicle_id': row['vehicle_id'], 
+            'vehicle_id': row['vehicle_id'],
             'cartype': row['cartype'],
-            'passenger_id': row['P_ID'], 
+            'passenger_id': row['P_ID'],
             'board': 1,
-            'trip': row['D_route'], 
+            'trip': row['D_route'],
             'timestamp': row['D_timestamp']
         }
         for _, row in trip_inf.iterrows()
     ]
 
-    trip_inf = []
-    trip_inf.extend(trip_inf_O)
-    trip_inf.extend(trip_inf_D)
+    trip_inf_final = []
+    trip_inf_final.extend(trip_inf_O)
+    trip_inf_final.extend(trip_inf_D)
 
-    save_json_data(trip_inf, save_path=save_path, file_name='trip')
-    del trip_inf, trip_inf_O, trip_inf_D
+    save_json_data(trip_inf_final, save_path=save_path, file_name='trip')
+    del trip_inf, trip_inf_O, trip_inf_D, trip_inf_final
 
     return current_active_vehicle
 

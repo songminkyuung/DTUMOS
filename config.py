@@ -35,6 +35,7 @@ SCENARIO_NAME = 'scenario_base'
 # =========== VISUALIZATION ===========
 AUTO_LAUNCH_VIZ = True   # 시뮬레이션 후 자동 시각화 실행
 VIZ_MODE = 'dev'          # 'dev' | 'serve'
+VIZ_RATIO = 1.0           # 시각화 비율 (0~1), 0.1이면 10%만 시각화 (OSRM 호출 최적화)
 
 # Mapbox 설정 (환경변수 우선, 없으면 기본값 사용)
 import os

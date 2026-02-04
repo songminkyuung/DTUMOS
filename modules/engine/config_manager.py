@@ -19,7 +19,8 @@ base_configs = {
     'eta_model': None,                   # ETA prediction model (None if unavailable)
     'corp_priv_split': (0.55, 0.45),    # Corporate:Private taxi ratio
     'filter_out_of_region': False,       # Filter out-of-region data
-    'view_operation_graph': True         # Display operation graph
+    'view_operation_graph': True,        # Display operation graph
+    'viz_ratio': 1.0                     # Visualization ratio (0-1), 0.1 = 10% routes get full geometry
 }
 
 
