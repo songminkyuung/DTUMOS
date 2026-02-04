@@ -68,13 +68,17 @@ async def list_tools() -> list[Tool]:
     return [
         Tool(
             name="run_simulation",
-            description="Run a taxi simulation with specified parameters. Returns simulation ID and summary.",
+            description="Run a taxi simulation with specified parameters. Use 'city' for fast cached data, or omit for full preprocessing.",
             inputSchema={
                 "type": "object",
                 "properties": {
+                    "city": {
+                        "type": "string",
+                        "description": "City key for cached data (e.g., 'seongnam'). Skips preprocessing if data exists. Recommended for fast execution."
+                    },
                     "region": {
                         "type": "string",
-                        "description": "Target region (e.g., 'Gangnam', 'Seongnam'). Default: Seongnam",
+                        "description": "Target region (e.g., 'Gangnam', 'Seongnam'). Used when city is not specified.",
                         "default": "Seongnam, South Korea"
                     },
                     "taxis": {
@@ -294,6 +298,134 @@ async def list_tools() -> list[Tool]:
                 },
                 "required": ["simulation_a", "simulation_b"]
             }
+        ),
+        # ===== Data Management Tools =====
+        Tool(
+            name="prepare_city_data",
+            description="Download and cache city data (OSM road network + boundary). Run this once per city.",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "city": {
+                        "type": "string",
+                        "description": "City name for OSM search (e.g., 'Seoul, South Korea', 'Seongnam, South Korea')"
+                    },
+                    "force": {
+                        "type": "boolean",
+                        "description": "Force re-download even if cached",
+                        "default": False
+                    }
+                },
+                "required": ["city"]
+            }
+        ),
+        Tool(
+            name="list_cities",
+            description="List all cities with cached data.",
+            inputSchema={
+                "type": "object",
+                "properties": {},
+                "required": []
+            }
+        ),
+        Tool(
+            name="generate_demand",
+            description="Generate synthetic demand data for a city.",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "city": {
+                        "type": "string",
+                        "description": "City key (e.g., 'seongnam', 'seoul')"
+                    },
+                    "count": {
+                        "type": "integer",
+                        "description": "Number of demand records to generate",
+                        "default": 1000
+                    },
+                    "time_start": {
+                        "type": "integer",
+                        "description": "Start time in minutes (default: 1080 = 18:00)",
+                        "default": 1080
+                    },
+                    "time_end": {
+                        "type": "integer",
+                        "description": "End time in minutes (default: 1200 = 20:00)",
+                        "default": 1200
+                    },
+                    "seed": {
+                        "type": "integer",
+                        "description": "Random seed for reproducibility",
+                        "default": 42
+                    }
+                },
+                "required": ["city"]
+            }
+        ),
+        Tool(
+            name="generate_vehicles",
+            description="Generate vehicle data with positions on road network.",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "city": {
+                        "type": "string",
+                        "description": "City key (e.g., 'seongnam', 'seoul')"
+                    },
+                    "count": {
+                        "type": "integer",
+                        "description": "Number of vehicles",
+                        "default": 100
+                    },
+                    "time_start": {
+                        "type": "integer",
+                        "description": "Work start time in minutes",
+                        "default": 1080
+                    },
+                    "time_end": {
+                        "type": "integer",
+                        "description": "Work end time in minutes",
+                        "default": 1440
+                    },
+                    "seed": {
+                        "type": "integer",
+                        "description": "Random seed for reproducibility",
+                        "default": 42
+                    }
+                },
+                "required": ["city"]
+            }
+        ),
+        Tool(
+            name="convert_demand_data",
+            description="Convert raw demand data file to standard format.",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "input_path": {
+                        "type": "string",
+                        "description": "Path to input file (CSV or Excel)"
+                    },
+                    "city": {
+                        "type": "string",
+                        "description": "City key for output"
+                    },
+                    "format": {
+                        "type": "string",
+                        "description": "Input format (e.g., 'seongnam-taxi')",
+                        "default": "seongnam-taxi"
+                    },
+                    "time_start": {
+                        "type": "integer",
+                        "description": "Filter: start time in minutes (optional)"
+                    },
+                    "time_end": {
+                        "type": "integer",
+                        "description": "Filter: end time in minutes (optional)"
+                    }
+                },
+                "required": ["input_path", "city"]
+            }
         )
     ]
 
@@ -322,6 +454,17 @@ async def call_tool(name: str, arguments: dict[str, Any]) -> list[TextContent]:
         return await _get_config(arguments)
     elif name == "compare_simulations":
         return await _compare_simulations(arguments)
+    # Data management tools
+    elif name == "prepare_city_data":
+        return await _prepare_city_data(arguments)
+    elif name == "list_cities":
+        return await _list_cities(arguments)
+    elif name == "generate_demand":
+        return await _generate_demand(arguments)
+    elif name == "generate_vehicles":
+        return await _generate_vehicles(arguments)
+    elif name == "convert_demand_data":
+        return await _convert_demand_data(arguments)
     else:
         return [TextContent(type="text", text=f"Unknown tool: {name}")]
 
@@ -335,6 +478,7 @@ async def _run_simulation(args: dict) -> list[TextContent]:
     if sys.platform == 'win32':
         asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
 
+    city = args.get("city")
     region = args.get("region", "Seongnam, South Korea")
     taxis = args.get("taxis", 100)
     time_start = args.get("time_start", 1080)
@@ -347,16 +491,13 @@ async def _run_simulation(args: dict) -> list[TextContent]:
         import pandas as pd
         from modules.engine.simulator import Simulator
         from modules.engine.config_manager import base_configs
-        from modules.preprocess.passenger_preprocessor import preprocess_passengers
-        from modules.preprocess.vehicle_preprocessor import preprocess_vehicles
-        from modules.preprocess.data_preprocessor import get_preprocessed_data
         from modules.analytics.dashboard import generate_simulation_result_json, sync_to_npm
 
         # Build config
         configs = base_configs.copy()
         configs['target_region'] = region
         configs['base_date'] = '2024-04-18'
-        configs['relocation_region'] = 'seongnam'
+        configs['relocation_region'] = city or 'seongnam'
         configs['additional_path'] = 'scenario_base'
         configs['dispatch_mode'] = dispatch_mode
         configs['time_range'] = [time_start, time_end]
@@ -365,38 +506,88 @@ async def _run_simulation(args: dict) -> list[TextContent]:
         configs['add_board_time'] = 0.2
         configs['add_disembark_time'] = 0.2
 
-        # Preprocess
-        raw_data_path = "data/etc/Seongnam_Taxi_20240418.csv"
-        boundary_path = "data/etc/seongnam_boundary.geojson"
-        agents_output_dir = "./data/agents"
+        # Load data - use cached if city specified
+        if city:
+            # Use cached data (fast path)
+            from dtumos.data import DataManager
 
-        passenger_df, sgn_union = preprocess_passengers(
-            raw_data_path=raw_data_path,
-            boundary_path=boundary_path,
-            base_date='2024-04-18',
-            start_min=time_start,
-            end_min=time_end,
-            output_dir=agents_output_dir
-        )
+            dm = DataManager(city)
+            if not dm.demand_path.exists() or not dm.vehicles_path.exists():
+                return [TextContent(type="text", text=json.dumps({
+                    "error": f"Cached data not found for city '{city}'. Run prepare_city_data first."
+                }, indent=2))]
 
-        vehicle_df = preprocess_vehicles(
-            sgn_union=sgn_union,
-            n_total=taxis,
-            start_min=time_start,
-            end_min=time_end,
-            use_shift=True,
-            seed=42,
-            output_dir=agents_output_dir
-        )
+            # Load cached demand
+            demand_df = pd.read_csv(dm.demand_path)
+            demand_df = demand_df[
+                (demand_df['request_time'] >= time_start) &
+                (demand_df['request_time'] < time_end)
+            ].reset_index(drop=True)
 
-        # Load data
-        passengers = pd.read_csv(f'{agents_output_dir}/passenger/passenger_data.csv')
-        vehicles = pd.read_csv(f'{agents_output_dir}/vehicle/vehicle_data.csv')
+            # Convert to simulator format
+            passengers = pd.DataFrame({
+                'ID': demand_df['id'].values,
+                'ride_time': demand_df['request_time'].values,
+                'dispatch_time': 0,
+                'ride_lat': demand_df['origin_lat'].values,
+                'ride_lon': demand_df['origin_lon'].values,
+                'alight_lat': demand_df['dest_lat'].values,
+                'alight_lon': demand_df['dest_lon'].values,
+                'taxi_type': 0,
+                'type': 0,
+            })
 
-        if taxis < len(vehicles):
-            vehicles = vehicles.head(taxis).reset_index(drop=True)
+            # Load cached vehicles
+            vehicle_df = pd.read_csv(dm.vehicles_path)
+            if taxis < len(vehicle_df):
+                vehicle_df = vehicle_df.head(taxis).reset_index(drop=True)
 
-        passengers, vehicles = get_preprocessed_data(passengers, vehicles, configs)
+            vehicles = pd.DataFrame({
+                'vehicle_id': vehicle_df['id'].values,
+                'work_start': vehicle_df['work_start'].values,
+                'work_end': vehicle_df['work_end'].values,
+                'temporary_stopTime': 0,
+                'taxi_type': 0,
+                'lat': vehicle_df['lat'].values,
+                'lon': vehicle_df['lon'].values,
+                'cartype': 0,
+            })
+        else:
+            # Legacy preprocessing (slow path)
+            from modules.preprocess.passenger_preprocessor import preprocess_passengers
+            from modules.preprocess.vehicle_preprocessor import preprocess_vehicles
+            from modules.preprocess.data_preprocessor import get_preprocessed_data
+
+            raw_data_path = "data/etc/Seongnam_Taxi_20240418.csv"
+            boundary_path = "data/etc/seongnam_boundary.geojson"
+            agents_output_dir = "./data/agents"
+
+            passenger_df, sgn_union = preprocess_passengers(
+                raw_data_path=raw_data_path,
+                boundary_path=boundary_path,
+                base_date='2024-04-18',
+                start_min=time_start,
+                end_min=time_end,
+                output_dir=agents_output_dir
+            )
+
+            vehicle_df = preprocess_vehicles(
+                sgn_union=sgn_union,
+                n_total=taxis,
+                start_min=time_start,
+                end_min=time_end,
+                use_shift=True,
+                seed=42,
+                output_dir=agents_output_dir
+            )
+
+            passengers = pd.read_csv(f'{agents_output_dir}/passenger/passenger_data.csv')
+            vehicles = pd.read_csv(f'{agents_output_dir}/vehicle/vehicle_data.csv')
+
+            if taxis < len(vehicles):
+                vehicles = vehicles.head(taxis).reset_index(drop=True)
+
+            passengers, vehicles = get_preprocessed_data(passengers, vehicles, configs)
 
         # Run simulation
         simulator = Simulator(passengers=passengers, vehicles=vehicles, configs=configs)
@@ -896,6 +1087,222 @@ async def _create_algorithm(args: dict) -> list[TextContent]:
         return [TextContent(type="text", text=json.dumps({
             "error": "Agentic module not available. Install with: pip install dtumos[agentic]"
         }, indent=2))]
+    except Exception as e:
+        return [TextContent(type="text", text=json.dumps({
+            "error": str(e)
+        }, indent=2))]
+
+
+# ============== Data Management ==============
+
+async def _prepare_city_data(args: dict) -> list[TextContent]:
+    """Download and cache city data (OSM road network + boundary)."""
+    city = args.get("city")
+    force = args.get("force", False)
+
+    if not city:
+        return [TextContent(type="text", text=json.dumps({
+            "error": "Missing required parameter: city"
+        }, indent=2))]
+
+    try:
+        from dtumos.data import DataManager
+
+        # Extract city key from full name
+        city_key = city.split(",")[0].strip().lower().replace(" ", "_")
+
+        dm = DataManager(city_key)
+
+        if dm.is_prepared() and not force:
+            return [TextContent(type="text", text=json.dumps({
+                "status": "already_prepared",
+                "city": city_key,
+                "path": str(dm.city_dir),
+                "message": f"City '{city_key}' data already cached. Use force=true to re-download."
+            }, indent=2))]
+
+        success = dm.prepare(place_name=city, force=force)
+
+        if success:
+            return [TextContent(type="text", text=json.dumps({
+                "status": "success",
+                "city": city_key,
+                "path": str(dm.city_dir),
+                "files": {
+                    "network": str(dm.network_path),
+                    "boundary": str(dm.boundary_path)
+                }
+            }, indent=2))]
+        else:
+            return [TextContent(type="text", text=json.dumps({
+                "status": "failed",
+                "city": city_key,
+                "error": "Failed to download city data"
+            }, indent=2))]
+
+    except Exception as e:
+        return [TextContent(type="text", text=json.dumps({
+            "error": str(e)
+        }, indent=2))]
+
+
+async def _list_cities(args: dict) -> list[TextContent]:
+    """List all cities with cached data."""
+    try:
+        from pathlib import Path
+        from dtumos.data import DataManager
+
+        data_root = Path("data/cities")
+
+        if not data_root.exists():
+            return [TextContent(type="text", text=json.dumps({
+                "cities": [],
+                "message": "No cached cities found"
+            }, indent=2))]
+
+        cities = []
+        for city_dir in data_root.iterdir():
+            if city_dir.is_dir():
+                dm = DataManager(city_dir.name)
+                status = dm.status()
+                cities.append({
+                    "name": city_dir.name,
+                    "network": status["network"],
+                    "boundary": status["boundary"],
+                    "demand": status["demand"],
+                    "vehicles": status["vehicles"],
+                    "ready": status["network"] and status["boundary"]
+                })
+
+        return [TextContent(type="text", text=json.dumps({
+            "cities": cities,
+            "total": len(cities)
+        }, indent=2))]
+
+    except Exception as e:
+        return [TextContent(type="text", text=json.dumps({
+            "error": str(e)
+        }, indent=2))]
+
+
+async def _generate_demand(args: dict) -> list[TextContent]:
+    """Generate synthetic demand data."""
+    city = args.get("city")
+    count = args.get("count", 1000)
+    time_start = args.get("time_start", 1080)
+    time_end = args.get("time_end", 1200)
+    seed = args.get("seed", 42)
+
+    if not city:
+        return [TextContent(type="text", text=json.dumps({
+            "error": "Missing required parameter: city"
+        }, indent=2))]
+
+    try:
+        from dtumos.data import DataManager
+
+        dm = DataManager(city)
+
+        if not dm.is_prepared():
+            return [TextContent(type="text", text=json.dumps({
+                "error": f"City '{city}' not prepared. Run prepare_city_data first."
+            }, indent=2))]
+
+        demand = dm.generate_demand(count, (time_start, time_end), seed)
+
+        return [TextContent(type="text", text=json.dumps({
+            "status": "success",
+            "city": city,
+            "count": len(demand),
+            "time_range": f"{time_start//60:02d}:00 - {time_end//60:02d}:00",
+            "path": str(dm.demand_path)
+        }, indent=2))]
+
+    except Exception as e:
+        return [TextContent(type="text", text=json.dumps({
+            "error": str(e)
+        }, indent=2))]
+
+
+async def _generate_vehicles(args: dict) -> list[TextContent]:
+    """Generate vehicle data."""
+    city = args.get("city")
+    count = args.get("count", 100)
+    time_start = args.get("time_start", 1080)
+    time_end = args.get("time_end", 1440)
+    seed = args.get("seed", 42)
+
+    if not city:
+        return [TextContent(type="text", text=json.dumps({
+            "error": "Missing required parameter: city"
+        }, indent=2))]
+
+    try:
+        from dtumos.data import DataManager
+
+        dm = DataManager(city)
+
+        if not dm.is_prepared():
+            return [TextContent(type="text", text=json.dumps({
+                "error": f"City '{city}' not prepared. Run prepare_city_data first."
+            }, indent=2))]
+
+        vehicles = dm.generate_vehicles(count, (time_start, time_end), seed)
+
+        return [TextContent(type="text", text=json.dumps({
+            "status": "success",
+            "city": city,
+            "count": len(vehicles),
+            "work_time": f"{time_start//60:02d}:00 - {time_end//60:02d}:00",
+            "path": str(dm.vehicles_path)
+        }, indent=2))]
+
+    except Exception as e:
+        return [TextContent(type="text", text=json.dumps({
+            "error": str(e)
+        }, indent=2))]
+
+
+async def _convert_demand_data(args: dict) -> list[TextContent]:
+    """Convert raw demand data to standard format."""
+    input_path = args.get("input_path")
+    city = args.get("city")
+    fmt = args.get("format", "seongnam-taxi")
+    time_start = args.get("time_start")
+    time_end = args.get("time_end")
+
+    if not input_path or not city:
+        return [TextContent(type="text", text=json.dumps({
+            "error": "Missing required parameters: input_path, city"
+        }, indent=2))]
+
+    try:
+        from dtumos.data import DataManager
+        from dtumos.data.demand import convert_seongnam_taxi
+
+        dm = DataManager(city)
+
+        time_range = None
+        if time_start is not None and time_end is not None:
+            time_range = (time_start, time_end)
+
+        if fmt == "seongnam-taxi":
+            demand = convert_seongnam_taxi(input_path, time_range=time_range)
+            demand.to_csv(dm.demand_path, index=False)
+
+            return [TextContent(type="text", text=json.dumps({
+                "status": "success",
+                "city": city,
+                "input": input_path,
+                "format": fmt,
+                "count": len(demand),
+                "output_path": str(dm.demand_path)
+            }, indent=2))]
+        else:
+            return [TextContent(type="text", text=json.dumps({
+                "error": f"Unknown format: {fmt}. Supported: seongnam-taxi"
+            }, indent=2))]
+
     except Exception as e:
         return [TextContent(type="text", text=json.dumps({
             "error": str(e)

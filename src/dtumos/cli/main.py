@@ -27,6 +27,7 @@ def main():
 
 @main.command()
 @click.option('--region', '-r', default='Seongnam, South Korea', help='Target region name')
+@click.option('--city', '-c', default=None, help='City key for cached data (e.g., seongnam). Skips preprocessing if data exists.')
 @click.option('--taxis', '-n', default=100, type=int, help='Number of taxis')
 @click.option('--time', '-t', default='1080-1440', help='Time range (e.g., 1080-1440 for 18:00-24:00)')
 @click.option('--dispatch', '-d', default='in_order', type=click.Choice(['in_order', 'ortools']), help='Dispatch algorithm')
@@ -37,7 +38,7 @@ def main():
 @click.option('--viz-ratio', default=1.0, type=float, help='Visualization ratio (0-1). 0.1 = 10% routes get geometry, 90% OSRM savings')
 @click.option('--no-viz', is_flag=True, help='Skip visualization after simulation')
 @click.option('--viz-mode', default='dev', type=click.Choice(['dev', 'serve']), help='Visualization mode')
-def run(region, taxis, time, dispatch, matrix, date, scenario, fast_routing, viz_ratio, no_viz, viz_mode):
+def run(region, city, taxis, time, dispatch, matrix, date, scenario, fast_routing, viz_ratio, no_viz, viz_mode):
     """Run simulation with specified parameters."""
     import warnings
     warnings.filterwarnings('ignore')
@@ -100,45 +101,99 @@ def run(region, taxis, time, dispatch, matrix, date, scenario, fast_routing, viz
     configs['map_center_lat'] = 37.42
     configs['map_zoom'] = 11
 
-    # Preprocess
-    click.echo("\n[PREPROCESS]")
-    raw_data_path = "data/etc/Seongnam_Taxi_20240418.csv"
-    boundary_path = "data/etc/seongnam_boundary.geojson"
-    agents_output_dir = "./data/agents"
+    # Load data - use cached data if city specified, otherwise preprocess
+    if city:
+        # Use cached data from data/cities/{city}/
+        click.echo(f"\n[DATA] Using cached data for {city}")
+        from dtumos.data import DataManager
 
-    passenger_df, sgn_union = preprocess_passengers(
-        raw_data_path=raw_data_path,
-        boundary_path=boundary_path,
-        base_date=date,
-        start_min=time_start,
-        end_min=time_end,
-        output_dir=agents_output_dir
-    )
+        dm = DataManager(city)
+        if not dm.demand_path.exists() or not dm.vehicles_path.exists():
+            click.echo(click.style(f"Error: Cached data not found for {city}", fg='red'))
+            click.echo("Prepare data first:")
+            click.echo(f"  dtumos data prepare --city \"{region}\"")
+            click.echo(f"  dtumos data convert --input <raw_data.csv> --city {city}")
+            click.echo(f"  dtumos data generate-vehicles --city {city} --count {taxis}")
+            sys.exit(1)
 
-    vehicle_df = preprocess_vehicles(
-        sgn_union=sgn_union,
-        n_total=taxis,
-        start_min=time_start,
-        end_min=time_end,
-        use_shift=True,
-        seed=42,
-        output_dir=agents_output_dir
-    )
+        # Load cached demand
+        demand_df = pd.read_csv(dm.demand_path)
+        # Filter by time range
+        demand_df = demand_df[
+            (demand_df['request_time'] >= time_start) &
+            (demand_df['request_time'] < time_end)
+        ].reset_index(drop=True)
 
-    # Load data
-    passengers = pd.read_csv(f'{agents_output_dir}/passenger/passenger_data.csv')
-    vehicles = pd.read_csv(f'{agents_output_dir}/vehicle/vehicle_data.csv')
+        # Convert to simulator format
+        passengers = pd.DataFrame({
+            'ID': demand_df['id'].values,
+            'ride_time': demand_df['request_time'].values,
+            'dispatch_time': 0,
+            'ride_lat': demand_df['origin_lat'].values,
+            'ride_lon': demand_df['origin_lon'].values,
+            'alight_lat': demand_df['dest_lat'].values,
+            'alight_lon': demand_df['dest_lon'].values,
+            'taxi_type': 0,
+            'type': 0,
+        })
 
-    if taxis and taxis < len(vehicles):
-        vehicles = vehicles.head(taxis).reset_index(drop=True)
+        # Load cached vehicles
+        vehicle_df = pd.read_csv(dm.vehicles_path)
+        if taxis and taxis < len(vehicle_df):
+            vehicle_df = vehicle_df.head(taxis).reset_index(drop=True)
+
+        # Convert to simulator format
+        vehicles = pd.DataFrame({
+            'vehicle_id': vehicle_df['id'].values,
+            'work_start': vehicle_df['work_start'].values,
+            'work_end': vehicle_df['work_end'].values,
+            'temporary_stopTime': 0,
+            'taxi_type': 0,
+            'lat': vehicle_df['lat'].values,
+            'lon': vehicle_df['lon'].values,
+            'cartype': 0,
+        })
+
+        click.echo(f"- Loaded {len(passengers)} passengers, {len(vehicles)} vehicles (cached)")
+    else:
+        # Legacy preprocessing
+        click.echo("\n[PREPROCESS]")
+        raw_data_path = "data/etc/Seongnam_Taxi_20240418.csv"
+        boundary_path = "data/etc/seongnam_boundary.geojson"
+        agents_output_dir = "./data/agents"
+
+        passenger_df, sgn_union = preprocess_passengers(
+            raw_data_path=raw_data_path,
+            boundary_path=boundary_path,
+            base_date=date,
+            start_min=time_start,
+            end_min=time_end,
+            output_dir=agents_output_dir
+        )
+
+        vehicle_df = preprocess_vehicles(
+            sgn_union=sgn_union,
+            n_total=taxis,
+            start_min=time_start,
+            end_min=time_end,
+            use_shift=True,
+            seed=42,
+            output_dir=agents_output_dir
+        )
+
+        # Load data
+        passengers = pd.read_csv(f'{agents_output_dir}/passenger/passenger_data.csv')
+        vehicles = pd.read_csv(f'{agents_output_dir}/vehicle/vehicle_data.csv')
+
+        if taxis and taxis < len(vehicles):
+            vehicles = vehicles.head(taxis).reset_index(drop=True)
+
+        passengers, vehicles = get_preprocessed_data(passengers, vehicles, configs)
 
     click.echo("\n[CONFIG]")
     click.echo(f"- Vehicles: {len(vehicles)}")
     click.echo(f"- Time Range: {time_start//60:02d}:00 ~ {time_end//60:02d}:00")
     click.echo(f"- Passengers: {len(passengers)}")
-
-    passengers, vehicles = get_preprocessed_data(passengers, vehicles, configs)
-    click.echo(f"- Passengers (filtered): {len(passengers)}")
 
     # Run simulation
     from modules.routing.osrm_client import print_routing_mode
@@ -343,6 +398,173 @@ def config_env():
         else:
             click.echo(f"{var}: " + click.style("(not set)", fg='yellow') + f" - {desc}")
 
+
+# ============ Data Commands ============
+
+@main.group()
+def data():
+    """Data management commands."""
+    pass
+
+
+@data.command('prepare')
+@click.option('--city', '-c', required=True, help='City name (e.g., "Seongnam, South Korea")')
+@click.option('--force', '-f', is_flag=True, help='Force re-download even if cached')
+def data_prepare(city, force):
+    """Download and cache city data (OSM road network + boundary)."""
+    _ensure_project_root()
+
+    from dtumos.data import DataManager
+
+    # 도시 이름에서 키 추출
+    city_key = city.split(",")[0].strip().lower().replace(" ", "_")
+
+    click.echo(f"\n[DATA] Preparing {city}...")
+
+    dm = DataManager(city_key)
+
+    if dm.is_prepared() and not force:
+        click.echo(click.style(f"Already prepared at {dm.city_dir}", fg='green'))
+        click.echo("Use --force to re-download.")
+        return
+
+    success = dm.prepare(place_name=city, force=force)
+
+    if success:
+        click.echo(click.style("\n[SUCCESS]", fg='green'))
+        click.echo(f"  Network: {dm.network_path}")
+        click.echo(f"  Boundary: {dm.boundary_path}")
+    else:
+        click.echo(click.style("\n[FAILED]", fg='red'))
+
+
+@data.command('generate-demand')
+@click.option('--city', '-c', required=True, help='City key (e.g., seongnam)')
+@click.option('--count', '-n', default=1000, type=int, help='Number of demand records')
+@click.option('--time', '-t', default='1080-1200', help='Time range (e.g., 1080-1200)')
+@click.option('--seed', '-s', default=42, type=int, help='Random seed')
+def data_generate_demand(city, count, time, seed):
+    """Generate synthetic demand data."""
+    _ensure_project_root()
+
+    from dtumos.data import DataManager
+
+    try:
+        time_start, time_end = map(int, time.split('-'))
+    except ValueError:
+        click.echo(click.style(f"Invalid time format: {time}", fg='red'))
+        return
+
+    dm = DataManager(city)
+
+    if not dm.is_prepared():
+        click.echo(click.style(f"City {city} not prepared. Run: dtumos data prepare --city ...", fg='red'))
+        return
+
+    click.echo(f"\n[DATA] Generating {count} demand records for {city}...")
+
+    demand = dm.generate_demand(count, (time_start, time_end), seed)
+    click.echo(click.style(f"\n[SUCCESS] Saved to {dm.demand_path}", fg='green'))
+    click.echo(f"  Records: {len(demand)}")
+
+
+@data.command('generate-vehicles')
+@click.option('--city', '-c', required=True, help='City key (e.g., seongnam)')
+@click.option('--count', '-n', default=100, type=int, help='Number of vehicles')
+@click.option('--time', '-t', default='1080-1440', help='Work time range')
+@click.option('--seed', '-s', default=42, type=int, help='Random seed')
+def data_generate_vehicles(city, count, time, seed):
+    """Generate vehicle data with positions on road network."""
+    _ensure_project_root()
+
+    from dtumos.data import DataManager
+
+    try:
+        time_start, time_end = map(int, time.split('-'))
+    except ValueError:
+        click.echo(click.style(f"Invalid time format: {time}", fg='red'))
+        return
+
+    dm = DataManager(city)
+
+    if not dm.is_prepared():
+        click.echo(click.style(f"City {city} not prepared. Run: dtumos data prepare --city ...", fg='red'))
+        return
+
+    click.echo(f"\n[DATA] Generating {count} vehicles for {city}...")
+
+    vehicles = dm.generate_vehicles(count, (time_start, time_end), seed)
+    click.echo(click.style(f"\n[SUCCESS] Saved to {dm.vehicles_path}", fg='green'))
+    click.echo(f"  Vehicles: {len(vehicles)}")
+
+
+@data.command('convert')
+@click.option('--input', '-i', 'input_path', required=True, help='Input file path')
+@click.option('--city', '-c', required=True, help='City key for output')
+@click.option('--format', '-f', 'fmt', default='seongnam-taxi', help='Input format')
+@click.option('--time', '-t', default=None, help='Time range filter (e.g., 1080-1200)')
+def data_convert(input_path, city, fmt, time):
+    """Convert raw data to standard format."""
+    _ensure_project_root()
+
+    from dtumos.data import DataManager
+
+    dm = DataManager(city)
+
+    time_range = None
+    if time:
+        try:
+            time_range = tuple(map(int, time.split('-')))
+        except ValueError:
+            click.echo(click.style(f"Invalid time format: {time}", fg='red'))
+            return
+
+    click.echo(f"\n[DATA] Converting {input_path} ({fmt})...")
+
+    if fmt == 'seongnam-taxi':
+        from dtumos.data.demand import convert_seongnam_taxi
+        demand = convert_seongnam_taxi(input_path, time_range=time_range)
+        demand.to_csv(dm.demand_path, index=False)
+        click.echo(click.style(f"\n[SUCCESS] Saved to {dm.demand_path}", fg='green'))
+        click.echo(f"  Records: {len(demand)}")
+    else:
+        click.echo(click.style(f"Unknown format: {fmt}", fg='red'))
+
+
+@data.command('status')
+@click.option('--city', '-c', default=None, help='City key (optional)')
+def data_status(city):
+    """Show data cache status."""
+    _ensure_project_root()
+
+    from pathlib import Path
+
+    data_root = Path("data/cities")
+
+    click.echo("\n[DATA STATUS]")
+    click.echo("-" * 40)
+
+    if not data_root.exists():
+        click.echo("No cached data found.")
+        return
+
+    cities = [city] if city else [d.name for d in data_root.iterdir() if d.is_dir()]
+
+    for c in cities:
+        from dtumos.data import DataManager
+        dm = DataManager(c)
+        status = dm.status()
+
+        icons = {True: click.style("[OK]", fg='green'), False: click.style("[--]", fg='red')}
+
+        click.echo(f"\n{c}:")
+        click.echo(f"  {icons[status['network']]} network.pkl")
+        click.echo(f"  {icons[status['boundary']]} boundary.geojson")
+        click.echo(f"  {icons[status['demand']]} demand.csv")
+        click.echo(f"  {icons[status['vehicles']]} vehicles.csv")
+
+
+# ============ Agent Commands ============
 
 @main.command()
 @click.argument('request', nargs=-1)
