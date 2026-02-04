@@ -39,7 +39,7 @@ def generate_path_to_save(result_folder_name=None, additional_path=None):
 
 # Save data to JSON file (append if exists)
 def save_json_data(current_data, save_path, file_name):
-    file_path = f'{save_path}/{file_name}.json'
+    file_path = os.path.join(save_path, f'{file_name}.json')
     
     if os.path.isfile(file_path): 
         # Append to existing file
@@ -99,6 +99,6 @@ def checking_progress(simulation_record, current_time, requested_passenger,
 
     # Save final simulation record
     if current_time == (time_range[-1] - 1):
-        simulation_record.to_csv(f'{save_path}/record.csv', index=False)
+        simulation_record.to_csv(os.path.join(save_path, 'record.csv'), index=False)
     
     return simulation_record

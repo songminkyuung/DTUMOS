@@ -4,6 +4,17 @@ DTUMOS Simulation Configuration
 
 이 파일에서 시뮬레이션 파라미터를 수정하세요.
 """
+import os
+from pathlib import Path
+
+# .env 파일 로드 (있으면)
+try:
+    from dotenv import load_dotenv
+    env_path = Path(__file__).parent / '.env'
+    if env_path.exists():
+        load_dotenv(env_path)
+except ImportError:
+    pass  # python-dotenv 없으면 환경변수만 사용
 
 # =========== DATA PATHS ===========
 RAW_DATA_PATH = "data/etc/Seongnam_Taxi_20240418.csv"
@@ -37,10 +48,10 @@ AUTO_LAUNCH_VIZ = True   # 시뮬레이션 후 자동 시각화 실행
 VIZ_MODE = 'dev'          # 'dev' | 'serve'
 VIZ_RATIO = 1.0           # 시각화 비율 (0~1), 0.1이면 10%만 시각화 (OSRM 호출 최적화)
 
-# Mapbox 설정 (환경변수 우선, 없으면 기본값 사용)
-import os
-MAPBOX_TOKEN = os.environ.get('MAPBOX_TOKEN', 'pk.eyJ1Ijoic3BlYXI1MzA2IiwiYSI6ImNremN5Z2FrOTI0ZGgycm45Mzh3dDV6OWQifQ.kXGWHPRjnVAEHgVgLzXn2g')
-MAPBOX_STYLE = 'mapbox://styles/spear5306/ckzcz5m8w002814o2coz02sjc'
+# Mapbox 설정 (.env 파일 또는 환경변수에서 로드)
+# .env 파일에 MAPBOX_TOKEN=pk.xxx 형식으로 입력하세요
+MAPBOX_TOKEN = os.environ.get('MAPBOX_TOKEN', '')
+MAPBOX_STYLE = os.environ.get('MAPBOX_STYLE', 'mapbox://styles/mapbox/dark-v11')
 
 # 지도 초기 뷰 설정 (성남시 중심)
 MAP_CENTER_LON = 127.12

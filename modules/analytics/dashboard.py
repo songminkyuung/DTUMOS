@@ -60,10 +60,12 @@ def generate_vehicle_operation_figures(base_path, save_path, time_range, simulat
 
 # Generate spatial distribution figures
 def generate_spatial_distribution_figures(base_path, save_path, region_boundary_file_path, time_range, target_region_name, mapboxKey=None, simulation_name=None):
-    # 기본 Mapbox 토큰 (환경변수 또는 하드코딩 기본값)
-    import os
+    # Mapbox 토큰 (.env 파일 또는 환경변수에서 로드)
     if mapboxKey is None:
-        mapboxKey = os.environ.get('MAPBOX_TOKEN', 'pk.eyJ1Ijoic3BlYXI1MzA2IiwiYSI6ImNremN5Z2FrOTI0ZGgycm45Mzh3dDV6OWQifQ.kXGWHPRjnVAEHgVgLzXn2g')
+        mapboxKey = os.environ.get('MAPBOX_TOKEN', '')
+        if not mapboxKey:
+            print("[WARN] MAPBOX_TOKEN not set. Spatial figures may not render correctly.")
+            print("       Set it in .env file or as environment variable.")
     place_geometry = ox.geocode_to_gdf([target_region_name])
     region_boundary = gpd.read_file(region_boundary_file_path)
     region_boundary = region_boundary.loc[region_boundary['SGG_NM'].str.contains(target_region_name)].reset_index(drop=True)
@@ -406,10 +408,10 @@ def launch_visualization(mode='dev', open_browser=True):
     viz_dir = os.path.abspath(viz_dir)
 
     if mode == 'dev':
-        # Check if npm is available (use shell=True for Windows npm.cmd)
-        try:
-            subprocess.run('npm --version', capture_output=True, check=True, shell=True)
-        except (subprocess.CalledProcessError, FileNotFoundError):
+        # Find npm executable (npm.cmd on Windows, npm on Unix)
+        import shutil
+        npm_cmd = shutil.which('npm')
+        if npm_cmd is None:
             print("[WARN] npm not found, falling back to simple HTTP server")
             return serve_visualization(3000, open_browser)
 
@@ -417,15 +419,18 @@ def launch_visualization(mode='dev', open_browser=True):
         node_modules = os.path.join(viz_dir, 'node_modules')
         if not os.path.exists(node_modules):
             print("[INFO] Installing dependencies (npm install)...")
-            subprocess.run('npm install', cwd=viz_dir, check=True, shell=True)
+            subprocess.run([npm_cmd, 'install'], cwd=viz_dir, check=True)
 
         # Start dev server
         print("[INFO] Starting React dev server...")
         if open_browser:
-            subprocess.Popen('npm start', cwd=viz_dir, shell=True,
-                           creationflags=subprocess.CREATE_NEW_CONSOLE if os.name == 'nt' else 0)
+            if os.name == 'nt':
+                subprocess.Popen([npm_cmd, 'start'], cwd=viz_dir,
+                               creationflags=subprocess.CREATE_NEW_CONSOLE)
+            else:
+                subprocess.Popen([npm_cmd, 'start'], cwd=viz_dir)
         else:
-            subprocess.Popen('npm start', cwd=viz_dir, shell=True,
+            subprocess.Popen([npm_cmd, 'start'], cwd=viz_dir,
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
         print("[INFO] React dev server starting at http://localhost:3000")
