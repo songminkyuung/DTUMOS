@@ -12,7 +12,7 @@ jobs:
   build-and-deploy:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout DTUMOS_v2
+      - name: Checkout DTUMOS
         uses: actions/checkout@v4
 
       - name: Setup mdBook
@@ -34,4 +34,4 @@ jobs:
           publish_dir: ./docs/book
           user_name: 'github-actions[bot]'
           user_email: 'github-actions[bot]@users.noreply.github.com'
-          commit_message: 'docs: update from DTUMOS_v2'
+          commit_message: 'docs: update from DTUMOS'

@@ -16,8 +16,8 @@ pip install dtumos
 
 ```bash
 # Clone the repository
-git clone https://github.com/DTUMOS/DTUMOS_v2.git
-cd DTUMOS_v2
+git clone https://github.com/DTUMOS/DTUMOS.git
+cd DTUMOS
 
 # Install in development mode
 pip install -e .

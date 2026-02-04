@@ -29,7 +29,7 @@ Edit the config file:
       "env": {
         "MAPBOX_TOKEN": "your_token_here"
       },
-      "cwd": "/path/to/DTUMOS_v2"
+      "cwd": "/path/to/DTUMOS"
     }
   }
 }

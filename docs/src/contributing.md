@@ -6,8 +6,8 @@ Thank you for your interest in contributing to DTUMOS!
 
 ```bash
 # Clone
-git clone https://github.com/DTUMOS/DTUMOS_v2.git
-cd DTUMOS_v2
+git clone https://github.com/DTUMOS/DTUMOS.git
+cd DTUMOS
 
 # Install with dev dependencies
 pip install -e ".[all]"

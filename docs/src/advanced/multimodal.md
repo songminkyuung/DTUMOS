@@ -10,7 +10,7 @@
 
 ## Status
 
-See [Progress Tracker](https://github.com/DTUMOS/DTUMOS_v2) for current status.
+See [Progress Tracker](https://github.com/DTUMOS/DTUMOS) for current status.
 
 | Mode | Status |
 |------|--------|
