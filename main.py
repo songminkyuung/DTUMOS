@@ -1,7 +1,9 @@
 """
-Seongnam TAXI Simulation - Main Execution Script
-대한민국 경기도 성남시 택시 시뮬레이션 메인 실행 스크립트
+DTUMOS - Digital Twin Urban Mobility Operating System
+도시 모빌리티 디지털 트윈 시뮬레이션 플랫폼
 """
+
+__version__ = "2.0.0"
 
 # =========== External Library Imports ===========
 
@@ -53,6 +55,12 @@ def build_simul_configs():
     configs['add_board_time'] = cfg.ADD_BOARD_TIME
     configs['add_disembark_time'] = cfg.ADD_DISEMBARK_TIME
     configs['fast_routing'] = cfg.FAST_ROUTING
+    # Mapbox 설정
+    configs['mapbox_token'] = cfg.MAPBOX_TOKEN
+    configs['mapbox_style'] = cfg.MAPBOX_STYLE
+    configs['map_center_lon'] = cfg.MAP_CENTER_LON
+    configs['map_center_lat'] = cfg.MAP_CENTER_LAT
+    configs['map_zoom'] = cfg.MAP_ZOOM
     return configs
 
 
@@ -122,7 +130,9 @@ def postprocess(save_path, simul_configs):
         passengers_j, trip_j, records_csv,
         time_range=simul_configs['time_range']
     )
-    result.to_json(os.path.join(save_path, 'result.json'), orient='records')
+    # NaN을 null로 변환하여 JSON 호환성 보장
+    result = result.fillna(value=pd.NA).replace({pd.NA: None})
+    result.to_json(os.path.join(save_path, 'result.json'), orient='records', default_handler=str)
 
     simulation_name = os.path.basename(save_path)
     print("\n[POSTPROCESS]")
@@ -140,7 +150,7 @@ def postprocess(save_path, simul_configs):
     os.makedirs(dash_config['save_file_path'], exist_ok=True)
     os.makedirs(os.path.dirname(dash_config['save_html_path']), exist_ok=True)
 
-    generate_dashboard_materials(dash_config, simulation_name)
+    generate_dashboard_materials(dash_config, simulation_name, mapbox_token=simul_configs.get('mapbox_token'))
     generate_html_js_files(simulation_name)
     sync_to_npm(simul_configs)
 
@@ -176,9 +186,14 @@ def launch_viz():
 
 def main():
     """메인 실행 함수"""
-    print("=" * 40)
-    print("       Seongnam Taxi Simulation")
-    print("=" * 40)
+    print()
+    print("=" * 50)
+    print("  DTUMOS - Digital Twin Urban Mobility OS")
+    print(f"  Version {__version__}")
+    print("=" * 50)
+    print(f"  Region: {cfg.TARGET_REGION}")
+    print(f"  Mode: {cfg.DISPATCH_MODE} / {cfg.MATRIX_MODE}")
+    print("=" * 50)
 
     # 1. 설정 구성
     simul_configs = build_simul_configs()
@@ -195,7 +210,10 @@ def main():
     # 5. 결과 처리
     postprocess(save_path, simul_configs)
 
-    print("=" * 40)
+    print()
+    print("=" * 50)
+    print("  Simulation Complete")
+    print("=" * 50)
 
     # 6. 시각화
     launch_viz()

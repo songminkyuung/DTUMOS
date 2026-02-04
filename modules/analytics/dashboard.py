@@ -18,23 +18,22 @@ dashboard_config = {
     'save_file_path': "./visualization/dashboard/assets/data/",
     'save_html_path': "./visualization/dashboard/assets/html/",
     'region_boundary_file_path': "./data/etc/seongnam_boundary.geojson",
-    'time_range': [0, 1440], 
+    'time_range': [0, 1440],
     'target_region_name': '성남시',
-    'mapboxKey': "pk.eyJ1Ijoic3BlYXI1MzA2IiwiYSI6ImNremN5Z2FrOTI0ZGgycm45Mzh3dDV6OWQifQ.kXGWHPRjnVAEHgVgLzXn2g",
 }
 
 
 # Main function to generate all dashboard materials
-def generate_dashboard_materials(dashboard_config, simulation_name=None):
+def generate_dashboard_materials(dashboard_config, simulation_name=None, mapbox_token=None):
     simulation_configuration_for_dashboard(dashboard_config['base_path'], dashboard_config['save_file_path'], simulation_name)
 
     generate_level_of_service_figures(dashboard_config['base_path'], dashboard_config['save_figure_path'],
                                 dashboard_config['time_range'], simulation_name)
     generate_vehicle_operation_figures(dashboard_config['base_path'], dashboard_config['save_figure_path'],
                                         dashboard_config['time_range'], simulation_name)
-    generate_spatial_distribution_figures(dashboard_config['base_path'], dashboard_config['save_figure_path'], dashboard_config['region_boundary_file_path'], 
+    generate_spatial_distribution_figures(dashboard_config['base_path'], dashboard_config['save_figure_path'], dashboard_config['region_boundary_file_path'],
                                     dashboard_config['time_range'],
-                                    dashboard_config['target_region_name'], dashboard_config['mapboxKey'], simulation_name)
+                                    dashboard_config['target_region_name'], mapbox_token, simulation_name)
 
 
 # Generate level of service analysis figures
@@ -60,7 +59,11 @@ def generate_vehicle_operation_figures(base_path, save_path, time_range, simulat
 
 
 # Generate spatial distribution figures
-def generate_spatial_distribution_figures(base_path, save_path, region_boundary_file_path, time_range, target_region_name, mapboxKey, simulation_name=None):
+def generate_spatial_distribution_figures(base_path, save_path, region_boundary_file_path, time_range, target_region_name, mapboxKey=None, simulation_name=None):
+    # 기본 Mapbox 토큰 (환경변수 또는 하드코딩 기본값)
+    import os
+    if mapboxKey is None:
+        mapboxKey = os.environ.get('MAPBOX_TOKEN', 'pk.eyJ1Ijoic3BlYXI1MzA2IiwiYSI6ImNremN5Z2FrOTI0ZGgycm45Mzh3dDV6OWQifQ.kXGWHPRjnVAEHgVgLzXn2g')
     place_geometry = ox.geocode_to_gdf([target_region_name])
     region_boundary = gpd.read_file(region_boundary_file_path)
     region_boundary = region_boundary.loc[region_boundary['SGG_NM'].str.contains(target_region_name)].reset_index(drop=True)
@@ -118,8 +121,10 @@ def simulation_configuration_for_dashboard(base_path, save_path, simulation_name
     simul_result_inf['failure_rate'] = round(simul_result_inf['failure_rate'], 2)
 
     if save_path is not None:
-        simul_result_inf.to_json(f'{save_path}stats.json', orient='records')
-    else: 
+        # NaN을 null로 변환하여 JSON 호환성 보장
+        simul_result_inf = simul_result_inf.where(pd.notnull(simul_result_inf), None)
+        simul_result_inf.to_json(f'{save_path}stats.json', orient='records', default_handler=str)
+    else:
         return simul_result_inf
 
 
@@ -240,7 +245,12 @@ def sync_to_npm(simul_configs):
         "TIME_RANGE_START": simul_configs['time_range'][0],
         "TIME_RANGE_END": simul_configs['time_range'][1],
         "NUM_TAXIS": simul_configs.get('num_taxis', None),
-        "BASE_DATE": simul_configs.get('base_date', None)
+        "BASE_DATE": simul_configs.get('base_date', None),
+        "MAPBOX_TOKEN": simul_configs.get('mapbox_token', None),
+        "MAPBOX_STYLE": simul_configs.get('mapbox_style', None),
+        "MAP_CENTER_LON": simul_configs.get('map_center_lon', 127.12),
+        "MAP_CENTER_LAT": simul_configs.get('map_center_lat', 37.42),
+        "MAP_ZOOM": simul_configs.get('map_zoom', 11)
     }
     with open(config_path, 'w', encoding='utf-8') as f:
         json.dump(config_data, f, ensure_ascii=False, indent=2)

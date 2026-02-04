@@ -18,7 +18,7 @@ const getRestData = async (dataName) => {
     let data = res.data;
 
     if (typeof data === 'string') {
-      // Replace NaN with null for valid JSON
+      // Fallback: Python 측에서 NaN→null 변환하지만, 안전장치로 유지
       data = data.replace(/\bNaN\b/g, 'null');
 
       try {
@@ -42,6 +42,7 @@ const App = () => {
   const [timeRange, setTimeRange] = useState({ min: 0, max: 1440 });
   const [time, setTime] = useState(0);
   const [isPlaying, setIsPlaying] = useState(true);
+  const [mapConfig, setMapConfig] = useState({});
   const [data, setData] = useState({
     DRIVER_TRIP: [],
     DRIVER_MARKER: [],
@@ -66,7 +67,15 @@ const App = () => {
           max: cfg.TIME_RANGE_END
         });
         setTime(cfg.TIME_RANGE_START);
-        console.log("Time range loaded:", cfg.TIME_RANGE_START, "~", cfg.TIME_RANGE_END);
+        // Mapbox 설정 저장
+        setMapConfig({
+          MAPBOX_TOKEN: cfg.MAPBOX_TOKEN,
+          MAPBOX_STYLE: cfg.MAPBOX_STYLE,
+          MAP_CENTER_LON: cfg.MAP_CENTER_LON,
+          MAP_CENTER_LAT: cfg.MAP_CENTER_LAT,
+          MAP_ZOOM: cfg.MAP_ZOOM
+        });
+        console.log("Config loaded:", cfg.TIME_RANGE_START, "~", cfg.TIME_RANGE_END);
       } catch (err) {
         console.warn("sim_config.json load failed, using defaults");
         setTimeRange({ min: 1380, max: 1560 });
@@ -145,6 +154,7 @@ const App = () => {
                 time={time}
                 setTime={setTime}
                 isPlaying={isPlaying}
+                mapConfig={mapConfig}
               />
               <div className="slider-controls">
                 <button

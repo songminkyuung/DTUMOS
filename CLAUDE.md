@@ -85,8 +85,8 @@ UTILS:
 |---|------|--------|
 | 15 | Result JSON Schema 설계 | Done |
 | 16 | 정적 대시보드 + React 통합 | Done |
-| 17 | 설정 하드코딩 제거 (Mapbox 토큰 등) | ⬚ |
-| 18 | NaN 직렬화 수정 (JSON export) | ⬚ |
+| 17 | 설정 하드코딩 제거 (Mapbox 토큰 등) | ✅ |
+| 18 | NaN 직렬화 수정 (JSON export) | ✅ |
 | 19 | 색상 팔레트 통일 (Trip.js/Report.js) | Done (Dashboard.js에서 통일) |
 | 20 | 반응형 레이아웃 추가 | Done (dashboard.css에 @media 추가) |
 | 21 | 다중 시뮬레이션 비교 뷰 | ⬚ |

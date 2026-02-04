@@ -36,6 +36,16 @@ SCENARIO_NAME = 'scenario_base'
 AUTO_LAUNCH_VIZ = True   # 시뮬레이션 후 자동 시각화 실행
 VIZ_MODE = 'dev'          # 'dev' | 'serve'
 
+# Mapbox 설정 (환경변수 우선, 없으면 기본값 사용)
+import os
+MAPBOX_TOKEN = os.environ.get('MAPBOX_TOKEN', 'pk.eyJ1Ijoic3BlYXI1MzA2IiwiYSI6ImNremN5Z2FrOTI0ZGgycm45Mzh3dDV6OWQifQ.kXGWHPRjnVAEHgVgLzXn2g')
+MAPBOX_STYLE = 'mapbox://styles/spear5306/ckzcz5m8w002814o2coz02sjc'
+
+# 지도 초기 뷰 설정 (성남시 중심)
+MAP_CENTER_LON = 127.12
+MAP_CENTER_LAT = 37.42
+MAP_ZOOM = 11
+
 # =========== OUTPUT PATHS ===========
 AGENTS_OUTPUT_DIR = "./data/agents"
 DASHBOARD_TEMPLATE = "./visualization/dashboard/index_simulation_base.html"

@@ -41,7 +41,8 @@ const DEFAULT_THEME = {
   effects: [lightingEffect]
 };
 
-const INITIAL_VIEW_STATE = {
+// 기본값 (sim_config.json 로드 전 또는 실패 시 사용)
+const DEFAULT_VIEW_STATE = {
   longitude: 127.12,
   latitude: 37.42,
   zoom: 11,
@@ -51,8 +52,8 @@ const INITIAL_VIEW_STATE = {
   bearing: 0
 };
 
-const mapStyle = 'mapbox://styles/spear5306/ckzcz5m8w002814o2coz02sjc';
-const MAPBOX_TOKEN = `pk.eyJ1Ijoic3BlYXI1MzA2IiwiYSI6ImNremN5Z2FrOTI0ZGgycm45Mzh3dDV6OWQifQ.kXGWHPRjnVAEHgVgLzXn2g`; 
+const DEFAULT_MAP_STYLE = 'mapbox://styles/spear5306/ckzcz5m8w002814o2coz02sjc';
+const DEFAULT_MAPBOX_TOKEN = 'pk.eyJ1Ijoic3BlYXI1MzA2IiwiYSI6ImNremN5Z2FrOTI0ZGgycm45Mzh3dDV6OWQifQ.kXGWHPRjnVAEHgVgLzXn2g'; 
 
 const currData = (data, time) => {
   const arr = [];
@@ -81,6 +82,20 @@ const Trip = (props) => {
   const minTime = props.minTime;
   const maxTime = props.maxTime;
   const isPlaying = props.isPlaying;
+
+  // sim_config.json에서 로드된 설정 사용 (없으면 기본값)
+  const mapConfig = props.mapConfig || {};
+  const MAPBOX_TOKEN = mapConfig.MAPBOX_TOKEN || DEFAULT_MAPBOX_TOKEN;
+  const mapStyle = mapConfig.MAPBOX_STYLE || DEFAULT_MAP_STYLE;
+  const INITIAL_VIEW_STATE = {
+    longitude: mapConfig.MAP_CENTER_LON || DEFAULT_VIEW_STATE.longitude,
+    latitude: mapConfig.MAP_CENTER_LAT || DEFAULT_VIEW_STATE.latitude,
+    zoom: mapConfig.MAP_ZOOM || DEFAULT_VIEW_STATE.zoom,
+    minZoom: DEFAULT_VIEW_STATE.minZoom,
+    maxZoom: DEFAULT_VIEW_STATE.maxZoom,
+    pitch: DEFAULT_VIEW_STATE.pitch,
+    bearing: DEFAULT_VIEW_STATE.bearing
+  };
 
   const DRIVER = useMemo(() => props.data.DRIVER_TRIP || [], [props.data.DRIVER_TRIP]);
   const D_MARKER = currData(props.data.DRIVER_MARKER, time) || [];
