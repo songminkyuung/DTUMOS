@@ -3,7 +3,6 @@ title = "DTUMOS User Guide"
 description = "Digital Twin Urban Mobility Operating System - User Documentation"
 authors = ["DTUMOS Team"]
 language = "en"
-multilingual = false
 src = "src"
 
 [build]
