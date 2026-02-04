@@ -1,0 +1,647 @@
+"""
+DTUMOS MCP Server - Model Context Protocol server for LLM integration.
+
+This server provides tools for running and analyzing urban mobility simulations.
+
+Usage:
+    # As a module
+    python -m dtumos.mcp.server
+
+    # Or via the installed command
+    dtumos-mcp
+"""
+
+import os
+import sys
+import json
+import asyncio
+from pathlib import Path
+from typing import Any
+
+# MCP SDK imports
+from mcp.server import Server
+from mcp.server.stdio import stdio_server
+from mcp.types import (
+    Tool,
+    TextContent,
+    Resource,
+    ResourceTemplate,
+)
+
+# Ensure project root is in path
+def _setup_project_path():
+    """Add project root to sys.path for imports."""
+    # Try to find project root by looking for pyproject.toml
+    current = Path.cwd()
+    while current != current.parent:
+        if (current / 'pyproject.toml').exists():
+            if str(current) not in sys.path:
+                sys.path.insert(0, str(current))
+            os.chdir(current)
+            return current
+        current = current.parent
+    return None
+
+PROJECT_ROOT = _setup_project_path()
+
+# Create MCP server
+server = Server("dtumos")
+
+# ============== Tools ==============
+
+@server.list_tools()
+async def list_tools() -> list[Tool]:
+    """List available tools."""
+    return [
+        Tool(
+            name="run_simulation",
+            description="Run a taxi simulation with specified parameters. Returns simulation ID and summary.",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "taxis": {
+                        "type": "integer",
+                        "description": "Number of taxis (default: 100)",
+                        "default": 100
+                    },
+                    "time_start": {
+                        "type": "integer",
+                        "description": "Start time in minutes from midnight (e.g., 1080 for 18:00)",
+                        "default": 1080
+                    },
+                    "time_end": {
+                        "type": "integer",
+                        "description": "End time in minutes from midnight (e.g., 1440 for 24:00)",
+                        "default": 1440
+                    },
+                    "dispatch_mode": {
+                        "type": "string",
+                        "enum": ["in_order", "ortools"],
+                        "description": "Dispatch algorithm",
+                        "default": "in_order"
+                    },
+                    "fast_routing": {
+                        "type": "boolean",
+                        "description": "Use straight-line routing (faster but less accurate)",
+                        "default": False
+                    }
+                },
+                "required": []
+            }
+        ),
+        Tool(
+            name="list_simulations",
+            description="List all available simulation results.",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "scenario": {
+                        "type": "string",
+                        "description": "Filter by scenario name (default: scenario_base)",
+                        "default": "scenario_base"
+                    }
+                },
+                "required": []
+            }
+        ),
+        Tool(
+            name="get_simulation_summary",
+            description="Get summary statistics for a simulation.",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "simulation_id": {
+                        "type": "string",
+                        "description": "Simulation ID (e.g., simulation_1). If not provided, uses the latest."
+                    }
+                },
+                "required": []
+            }
+        ),
+        Tool(
+            name="analyze_simulation",
+            description="Analyze simulation results and provide insights.",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "simulation_id": {
+                        "type": "string",
+                        "description": "Simulation ID to analyze. If not provided, uses the latest."
+                    },
+                    "focus": {
+                        "type": "string",
+                        "enum": ["service_level", "fleet_utilization", "wait_time", "all"],
+                        "description": "Analysis focus area",
+                        "default": "all"
+                    }
+                },
+                "required": []
+            }
+        ),
+        Tool(
+            name="get_config",
+            description="Get current DTUMOS configuration.",
+            inputSchema={
+                "type": "object",
+                "properties": {},
+                "required": []
+            }
+        ),
+        Tool(
+            name="compare_simulations",
+            description="Compare two simulation results.",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "simulation_a": {
+                        "type": "string",
+                        "description": "First simulation ID"
+                    },
+                    "simulation_b": {
+                        "type": "string",
+                        "description": "Second simulation ID"
+                    }
+                },
+                "required": ["simulation_a", "simulation_b"]
+            }
+        )
+    ]
+
+
+@server.call_tool()
+async def call_tool(name: str, arguments: dict[str, Any]) -> list[TextContent]:
+    """Handle tool calls."""
+
+    if name == "run_simulation":
+        return await _run_simulation(arguments)
+    elif name == "list_simulations":
+        return await _list_simulations(arguments)
+    elif name == "get_simulation_summary":
+        return await _get_simulation_summary(arguments)
+    elif name == "analyze_simulation":
+        return await _analyze_simulation(arguments)
+    elif name == "get_config":
+        return await _get_config(arguments)
+    elif name == "compare_simulations":
+        return await _compare_simulations(arguments)
+    else:
+        return [TextContent(type="text", text=f"Unknown tool: {name}")]
+
+
+async def _run_simulation(args: dict) -> list[TextContent]:
+    """Run a simulation with given parameters."""
+    import warnings
+    warnings.filterwarnings('ignore')
+
+    # Windows asyncio fix
+    if sys.platform == 'win32':
+        asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
+
+    taxis = args.get("taxis", 100)
+    time_start = args.get("time_start", 1080)
+    time_end = args.get("time_end", 1440)
+    dispatch_mode = args.get("dispatch_mode", "in_order")
+    fast_routing = args.get("fast_routing", False)
+
+    try:
+        import pandas as pd
+        from modules.engine.simulator import Simulator
+        from modules.engine.config_manager import base_configs
+        from modules.preprocess.passenger_preprocessor import preprocess_passengers
+        from modules.preprocess.vehicle_preprocessor import preprocess_vehicles
+        from modules.preprocess.data_preprocessor import get_preprocessed_data
+        from modules.analytics.dashboard import generate_simulation_result_json, sync_to_npm
+
+        # Build config
+        configs = base_configs.copy()
+        configs['target_region'] = 'Seongnam, South Korea'
+        configs['base_date'] = '2024-04-18'
+        configs['relocation_region'] = 'seongnam'
+        configs['additional_path'] = 'scenario_base'
+        configs['dispatch_mode'] = dispatch_mode
+        configs['time_range'] = [time_start, time_end]
+        configs['matrix_mode'] = 'street_distance'
+        configs['fast_routing'] = fast_routing
+        configs['add_board_time'] = 0.2
+        configs['add_disembark_time'] = 0.2
+
+        # Preprocess
+        raw_data_path = "data/etc/Seongnam_Taxi_20240418.csv"
+        boundary_path = "data/etc/seongnam_boundary.geojson"
+        agents_output_dir = "./data/agents"
+
+        passenger_df, sgn_union = preprocess_passengers(
+            raw_data_path=raw_data_path,
+            boundary_path=boundary_path,
+            base_date='2024-04-18',
+            start_min=time_start,
+            end_min=time_end,
+            output_dir=agents_output_dir
+        )
+
+        vehicle_df = preprocess_vehicles(
+            sgn_union=sgn_union,
+            n_total=taxis,
+            start_min=time_start,
+            end_min=time_end,
+            use_shift=True,
+            seed=42,
+            output_dir=agents_output_dir
+        )
+
+        # Load data
+        passengers = pd.read_csv(f'{agents_output_dir}/passenger/passenger_data.csv')
+        vehicles = pd.read_csv(f'{agents_output_dir}/vehicle/vehicle_data.csv')
+
+        if taxis < len(vehicles):
+            vehicles = vehicles.head(taxis).reset_index(drop=True)
+
+        passengers, vehicles = get_preprocessed_data(passengers, vehicles, configs)
+
+        # Run simulation
+        simulator = Simulator(passengers=passengers, vehicles=vehicles, configs=configs)
+        simulator.run()
+
+        save_path = configs['save_path']
+        simulation_id = os.path.basename(save_path)
+
+        # Generate result JSON
+        passengers_j = pd.read_json(os.path.join(save_path, 'passenger_marker.json'))
+        trip_j = pd.read_json(os.path.join(save_path, 'trip.json'))
+        records_csv = pd.read_csv(os.path.join(save_path, 'record.csv'))
+
+        result = generate_simulation_result_json(
+            passengers_j, trip_j, records_csv,
+            time_range=configs['time_range']
+        )
+        result = result.fillna(value=pd.NA).replace({pd.NA: None})
+        result.to_json(os.path.join(save_path, 'result.json'), orient='records', default_handler=str)
+
+        # Get summary
+        total_passengers = len(passengers)
+        failed = records_csv['fail_passenger_cnt'].iloc[-1] if not records_csv.empty else 0
+        success_rate = ((total_passengers - failed) / total_passengers * 100) if total_passengers > 0 else 0
+
+        summary = {
+            "simulation_id": simulation_id,
+            "status": "completed",
+            "parameters": {
+                "taxis": taxis,
+                "time_range": f"{time_start//60:02d}:00 - {time_end//60:02d}:00",
+                "dispatch_mode": dispatch_mode,
+                "fast_routing": fast_routing
+            },
+            "results": {
+                "total_passengers": total_passengers,
+                "served_passengers": total_passengers - failed,
+                "failed_passengers": int(failed),
+                "success_rate": f"{success_rate:.1f}%"
+            },
+            "output_path": save_path
+        }
+
+        return [TextContent(type="text", text=json.dumps(summary, indent=2, ensure_ascii=False))]
+
+    except Exception as e:
+        return [TextContent(type="text", text=f"Simulation failed: {str(e)}")]
+
+
+async def _list_simulations(args: dict) -> list[TextContent]:
+    """List available simulations."""
+    scenario = args.get("scenario", "scenario_base")
+    base_path = f"./simul_result/{scenario}/"
+
+    if not os.path.exists(base_path):
+        return [TextContent(type="text", text=f"No simulations found in {base_path}")]
+
+    simulations = []
+    for folder in sorted(os.listdir(base_path)):
+        folder_path = os.path.join(base_path, folder)
+        if os.path.isdir(folder_path) and folder.startswith("simulation_"):
+            # Check for result files
+            has_result = os.path.exists(os.path.join(folder_path, 'result.json'))
+            has_trip = os.path.exists(os.path.join(folder_path, 'trip.json'))
+
+            simulations.append({
+                "id": folder,
+                "path": folder_path,
+                "has_result": has_result,
+                "has_trip": has_trip
+            })
+
+    result = {
+        "scenario": scenario,
+        "count": len(simulations),
+        "simulations": simulations
+    }
+
+    return [TextContent(type="text", text=json.dumps(result, indent=2))]
+
+
+async def _get_simulation_summary(args: dict) -> list[TextContent]:
+    """Get simulation summary."""
+    simulation_id = args.get("simulation_id")
+    scenario = "scenario_base"
+    base_path = f"./simul_result/{scenario}/"
+
+    # Find simulation
+    if simulation_id:
+        sim_path = os.path.join(base_path, simulation_id)
+    else:
+        # Get latest
+        if not os.path.exists(base_path):
+            return [TextContent(type="text", text="No simulations found")]
+
+        folders = [f for f in os.listdir(base_path) if f.startswith("simulation_")]
+        if not folders:
+            return [TextContent(type="text", text="No simulations found")]
+
+        simulation_id = sorted(folders)[-1]
+        sim_path = os.path.join(base_path, simulation_id)
+
+    if not os.path.exists(sim_path):
+        return [TextContent(type="text", text=f"Simulation not found: {simulation_id}")]
+
+    # Load result
+    result_path = os.path.join(sim_path, 'result.json')
+    record_path = os.path.join(sim_path, 'record.csv')
+
+    summary = {"simulation_id": simulation_id}
+
+    if os.path.exists(record_path):
+        import pandas as pd
+        records = pd.read_csv(record_path)
+        if not records.empty:
+            last_record = records.iloc[-1]
+            summary["final_stats"] = {
+                "empty_vehicles": int(last_record.get('empty_vehicle_cnt', 0)),
+                "driving_vehicles": int(last_record.get('driving_vehicle_cnt', 0)),
+                "failed_passengers": int(last_record.get('fail_passenger_cnt', 0))
+            }
+
+    if os.path.exists(result_path):
+        with open(result_path, 'r') as f:
+            result_data = json.load(f)
+
+        if result_data:
+            # Get time series stats
+            avg_wait = sum(r.get('average_waiting_time', 0) for r in result_data) / len(result_data)
+            max_waiting = max(r.get('waiting_passenger_num', 0) for r in result_data)
+
+            summary["time_series_stats"] = {
+                "data_points": len(result_data),
+                "avg_waiting_time": round(avg_wait, 2),
+                "max_waiting_passengers": max_waiting
+            }
+
+    return [TextContent(type="text", text=json.dumps(summary, indent=2, ensure_ascii=False))]
+
+
+async def _analyze_simulation(args: dict) -> list[TextContent]:
+    """Analyze simulation and provide insights."""
+    simulation_id = args.get("simulation_id")
+    focus = args.get("focus", "all")
+    scenario = "scenario_base"
+    base_path = f"./simul_result/{scenario}/"
+
+    # Find simulation
+    if not simulation_id:
+        if os.path.exists(base_path):
+            folders = [f for f in os.listdir(base_path) if f.startswith("simulation_")]
+            if folders:
+                simulation_id = sorted(folders)[-1]
+
+    if not simulation_id:
+        return [TextContent(type="text", text="No simulation found to analyze")]
+
+    sim_path = os.path.join(base_path, simulation_id)
+    result_path = os.path.join(sim_path, 'result.json')
+    record_path = os.path.join(sim_path, 'record.csv')
+    trip_path = os.path.join(sim_path, 'trip.json')
+
+    analysis = {
+        "simulation_id": simulation_id,
+        "focus": focus,
+        "insights": [],
+        "recommendations": []
+    }
+
+    try:
+        import pandas as pd
+
+        # Load data
+        if os.path.exists(record_path):
+            records = pd.read_csv(record_path)
+        else:
+            records = pd.DataFrame()
+
+        if os.path.exists(result_path):
+            with open(result_path, 'r') as f:
+                results = json.load(f)
+        else:
+            results = []
+
+        if os.path.exists(trip_path):
+            trips = pd.read_json(trip_path)
+        else:
+            trips = pd.DataFrame()
+
+        # Service level analysis
+        if focus in ["service_level", "all"] and not records.empty:
+            failed = records['fail_passenger_cnt'].iloc[-1]
+            if failed > 0:
+                analysis["insights"].append(f"Service issue: {int(failed)} passengers failed to get a ride")
+                analysis["recommendations"].append("Consider increasing fleet size or optimizing dispatch")
+            else:
+                analysis["insights"].append("Excellent service: All passengers were served")
+
+        # Fleet utilization analysis
+        if focus in ["fleet_utilization", "all"] and not records.empty:
+            avg_empty = records['empty_vehicle_cnt'].mean()
+            avg_driving = records['driving_vehicle_cnt'].mean()
+            total_vehicles = avg_empty + avg_driving
+
+            if total_vehicles > 0:
+                utilization = (avg_driving / total_vehicles) * 100
+                analysis["metrics"] = analysis.get("metrics", {})
+                analysis["metrics"]["fleet_utilization"] = f"{utilization:.1f}%"
+
+                if utilization < 30:
+                    analysis["insights"].append(f"Low fleet utilization ({utilization:.1f}%)")
+                    analysis["recommendations"].append("Consider reducing fleet size to improve efficiency")
+                elif utilization > 80:
+                    analysis["insights"].append(f"High fleet utilization ({utilization:.1f}%)")
+                    analysis["recommendations"].append("Fleet is near capacity - consider expansion for peak times")
+
+        # Wait time analysis
+        if focus in ["wait_time", "all"] and results:
+            wait_times = [r.get('average_waiting_time', 0) for r in results if r.get('average_waiting_time')]
+            if wait_times:
+                avg_wait = sum(wait_times) / len(wait_times)
+                max_wait = max(wait_times)
+
+                analysis["metrics"] = analysis.get("metrics", {})
+                analysis["metrics"]["avg_wait_time"] = f"{avg_wait:.1f} min"
+                analysis["metrics"]["max_wait_time"] = f"{max_wait:.1f} min"
+
+                if avg_wait > 10:
+                    analysis["insights"].append(f"High average wait time ({avg_wait:.1f} min)")
+                    analysis["recommendations"].append("Consider better dispatch algorithm (ortools) or more vehicles")
+
+        if not analysis["insights"]:
+            analysis["insights"].append("Simulation completed successfully with no major issues detected")
+
+    except Exception as e:
+        analysis["error"] = str(e)
+
+    return [TextContent(type="text", text=json.dumps(analysis, indent=2, ensure_ascii=False))]
+
+
+async def _get_config(args: dict) -> list[TextContent]:
+    """Get current configuration."""
+    config_info = {
+        "project_root": str(PROJECT_ROOT) if PROJECT_ROOT else "unknown",
+        "default_settings": {
+            "region": "Seongnam, South Korea",
+            "dispatch_modes": ["in_order", "ortools"],
+            "matrix_modes": ["haversine_distance", "street_distance", "ETA"],
+            "default_time_range": "18:00 - 24:00 (1080-1440 minutes)"
+        }
+    }
+
+    # Try to load config.py
+    try:
+        import config as cfg
+        config_info["current_config"] = {
+            "region": cfg.TARGET_REGION,
+            "base_date": cfg.BASE_DATE,
+            "time_range": f"{cfg.TIME_RANGE_START//60:02d}:00 - {cfg.TIME_RANGE_END//60:02d}:00",
+            "taxis": cfg.NUM_TAXIS,
+            "dispatch_mode": cfg.DISPATCH_MODE,
+            "matrix_mode": cfg.MATRIX_MODE
+        }
+    except ImportError:
+        config_info["current_config"] = "config.py not found"
+
+    return [TextContent(type="text", text=json.dumps(config_info, indent=2, ensure_ascii=False))]
+
+
+async def _compare_simulations(args: dict) -> list[TextContent]:
+    """Compare two simulations."""
+    sim_a = args.get("simulation_a")
+    sim_b = args.get("simulation_b")
+    scenario = "scenario_base"
+    base_path = f"./simul_result/{scenario}/"
+
+    comparison = {
+        "simulation_a": sim_a,
+        "simulation_b": sim_b,
+        "metrics": {}
+    }
+
+    try:
+        import pandas as pd
+
+        for sim_id, label in [(sim_a, "a"), (sim_b, "b")]:
+            sim_path = os.path.join(base_path, sim_id)
+            record_path = os.path.join(sim_path, 'record.csv')
+            result_path = os.path.join(sim_path, 'result.json')
+
+            if os.path.exists(record_path):
+                records = pd.read_csv(record_path)
+                failed = int(records['fail_passenger_cnt'].iloc[-1]) if not records.empty else 0
+                comparison["metrics"][f"failed_passengers_{label}"] = failed
+
+            if os.path.exists(result_path):
+                with open(result_path, 'r') as f:
+                    results = json.load(f)
+                if results:
+                    wait_times = [r.get('average_waiting_time', 0) for r in results]
+                    comparison["metrics"][f"avg_wait_time_{label}"] = round(sum(wait_times) / len(wait_times), 2)
+
+        # Calculate differences
+        if "failed_passengers_a" in comparison["metrics"] and "failed_passengers_b" in comparison["metrics"]:
+            diff = comparison["metrics"]["failed_passengers_b"] - comparison["metrics"]["failed_passengers_a"]
+            comparison["comparison"] = {
+                "failed_passengers_diff": diff,
+                "better": "a" if diff > 0 else "b" if diff < 0 else "equal"
+            }
+
+    except Exception as e:
+        comparison["error"] = str(e)
+
+    return [TextContent(type="text", text=json.dumps(comparison, indent=2, ensure_ascii=False))]
+
+
+# ============== Resources ==============
+
+@server.list_resources()
+async def list_resources() -> list[Resource]:
+    """List available resources."""
+    resources = []
+
+    # List simulation results as resources
+    scenario = "scenario_base"
+    base_path = f"./simul_result/{scenario}/"
+
+    if os.path.exists(base_path):
+        for folder in os.listdir(base_path):
+            if folder.startswith("simulation_"):
+                resources.append(Resource(
+                    uri=f"simulation://{folder}",
+                    name=f"Simulation: {folder}",
+                    description=f"Results for {folder}",
+                    mimeType="application/json"
+                ))
+
+    return resources
+
+
+@server.list_resource_templates()
+async def list_resource_templates() -> list[ResourceTemplate]:
+    """List resource templates."""
+    return [
+        ResourceTemplate(
+            uriTemplate="simulation://{simulation_id}",
+            name="Simulation Result",
+            description="Get simulation result by ID"
+        )
+    ]
+
+
+@server.read_resource()
+async def read_resource(uri: str) -> str:
+    """Read a resource."""
+    if uri.startswith("simulation://"):
+        simulation_id = uri.replace("simulation://", "")
+        scenario = "scenario_base"
+        result_path = f"./simul_result/{scenario}/{simulation_id}/result.json"
+
+        if os.path.exists(result_path):
+            with open(result_path, 'r') as f:
+                return f.read()
+        else:
+            return json.dumps({"error": f"Simulation not found: {simulation_id}"})
+
+    return json.dumps({"error": f"Unknown resource: {uri}"})
+
+
+# ============== Main ==============
+
+async def main():
+    """Run the MCP server."""
+    async with stdio_server() as (read_stream, write_stream):
+        await server.run(
+            read_stream,
+            write_stream,
+            server.create_initialization_options()
+        )
+
+
+def run():
+    """Entry point for the MCP server."""
+    asyncio.run(main())
+
+
+if __name__ == "__main__":
+    run()

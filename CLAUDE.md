@@ -76,9 +76,9 @@ UTILS:
 ### Phase D: 배포
 | # | Task | Status |
 |---|------|--------|
-| 12 | CLI (click) | ⬚ |
-| 13 | PyPI package | ⬚ |
-| 14 | MCP server | ⬚ |
+| 12 | CLI (click) | ✅ |
+| 13 | PyPI package | ✅ |
+| 14 | MCP server | ✅ |
 
 ### Phase E: 시각화/대시보드 개선
 | # | Task | Status |
@@ -89,7 +89,20 @@ UTILS:
 | 18 | NaN 직렬화 수정 (JSON export) | ✅ |
 | 19 | 색상 팔레트 통일 (Trip.js/Report.js) | Done (Dashboard.js에서 통일) |
 | 20 | 반응형 레이아웃 추가 | Done (dashboard.css에 @media 추가) |
-| 21 | 다중 시뮬레이션 비교 뷰 | ⬚ |
+
+### Phase F: Documentation (User Guide)
+| # | Task | Status |
+|---|------|--------|
+| 22 | mdBook 기본 구조 설정 | ✅ |
+| 23 | Getting Started 가이드 | ✅ |
+| 24 | CLI 사용법 문서 | ✅ |
+| 25 | MCP 연동 가이드 | ✅ |
+| 26 | API Reference | ✅ (기본) |
+| 27 | GitHub Pages 배포 (Actions) | ✅ |
+
+> **Note**: 새 기능 추가 시 반드시 User Guide도 함께 업데이트할 것!
+> 문서 위치: `docs/` (mdBook)
+> 배포 URL: https://DTUMOS.github.io/docs/
 
 ---
 

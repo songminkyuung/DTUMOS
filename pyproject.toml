@@ -62,6 +62,7 @@ all = [
 
 [project.scripts]
 dtumos = "dtumos.cli.main:main"
+dtumos-mcp = "dtumos.mcp.server:run"
 
 [project.urls]
 Homepage = "https://github.com/DTUMOS/DTUMOS_v2"
