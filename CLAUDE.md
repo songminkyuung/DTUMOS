@@ -167,6 +167,138 @@ src/dtumos/data/
 
 ---
 
+## Agentic AI 시스템
+
+> 상세 문서: `agentic_ai_development.md`
+
+### Claude Code vs Agent 역할 구분
+
+| 작업 | 도구 | 이유 |
+|------|------|------|
+| 코드 수정, 디버깅, 리팩토링 | **Claude Code** | 코드베이스 전체 접근, 직접 편집 |
+| 모듈 마이그레이션 | **Claude Code** | 여러 파일 구조적 변경 |
+| 알고리즘 A/B 테스트 자동화 | **Agent** | 자율적 멀티스텝 루프 |
+| 배치 시나리오 실험 | **Agent** | N개 설정 비교, 수동 개입 불필요 |
+| 비개발자 접근 | **Agent (대시보드)** | 자연어 인터페이스 |
+
+**핵심 원칙**: Claude Code는 엔진룸(개발), Agent는 조종실(운영)
+
+### 아키텍처
+
+```
+[진입점] Claude Code │ Dashboard Agent │ REST API │ CLI
+                            ↓
+[공통 AI 레이어] SKILL 파일 (도메인 지식) + MCP 도구 (구조화된 액션)
+                            ↓
+[시뮬레이션 엔진] modules/ (Simulator, Dispatch, Routing)
+```
+
+### MCP 도구 (AI의 손)
+
+| 도구 | 기능 |
+|------|------|
+| `run_simulation` | 정의된 파라미터로 시뮬레이션 실행 |
+| `run_experiment` | 설정 간 A/B 테스트 |
+| `optimize_algorithm` | 배차 알고리즘 생성 및 평가 |
+| `list_algorithms` | 알고리즘 레지스트리 조회 |
+
+### SKILL 파일 (AI의 뇌)
+
+- 개념 모델과 용어 정의
+- 알고리즘 개발 패턴과 제약조건
+- 결과 해석 가이드라인
+- 시나리오 설계 원칙
+
+### 코드 위치
+
+```
+src/dtumos/
+├── agentic/          # LangGraph 에이전트
+│   ├── agent.py      # 메인 에이전트
+│   └── tools.py      # 에이전트 도구
+├── mcp/              # MCP 서버
+│   └── server.py     # MCP 도구 정의
+└── api/              # REST API
+    └── main.py       # FastAPI 앱
+```
+
+---
+
+## 배포 전략
+
+**목표**: Docker 패키지 + 온프레미스 배포
+
+### 배포 아키텍처
+
+```
+┌─────────────────────────────────────────────────────┐
+│                 Docker Compose                       │
+├─────────────────────────────────────────────────────┤
+│  ┌─────────────┐  ┌─────────────┐  ┌─────────────┐  │
+│  │   DTUMOS    │  │    OSRM     │  │    Redis    │  │
+│  │  (API/MCP)  │  │  (Routing)  │  │   (Cache)   │  │
+│  │   :8000     │  │   :5001     │  │   :6379     │  │
+│  └─────────────┘  └─────────────┘  └─────────────┘  │
+│  ┌─────────────┐  ┌─────────────┐                   │
+│  │ Visualization│  │   Celery   │                   │
+│  │   (React)   │  │  (Worker)   │                   │
+│  │   :3000     │  │             │                   │
+│  └─────────────┘  └─────────────┘                   │
+└─────────────────────────────────────────────────────┘
+```
+
+### 컨테이너 구성
+
+| 서비스 | 이미지 | 역할 |
+|--------|--------|------|
+| `dtumos` | 자체 빌드 | API, MCP, CLI, Agent |
+| `osrm` | `osrm/osrm-backend` | 라우팅 엔진 |
+| `redis` | `redis:alpine` | 캐시, Celery 브로커 |
+| `viz` | 자체 빌드 (React) | 시각화 대시보드 |
+| `worker` | 자체 빌드 | 배치 작업 (Celery) |
+
+### 배포 요구사항
+
+- Docker + Docker Compose
+- 최소 8GB RAM (OSRM 메모리 맵)
+- 지역별 OSRM 데이터 (`*.osrm` 파일)
+- `.env` 파일 (API 키, 설정)
+
+### 온프레미스 배포 시나리오
+
+```bash
+# 1. 저장소 클론
+git clone https://github.com/DTUMOS/DTUMOS_v2.git
+cd DTUMOS_v2
+
+# 2. 환경변수 설정
+cp .env.example .env
+# .env 편집 (MAPBOX_TOKEN, ANTHROPIC_API_KEY 등)
+
+# 3. OSRM 데이터 준비 (한국 기준)
+./scripts/prepare-osrm.sh south-korea
+
+# 4. 전체 스택 실행
+docker-compose up -d
+
+# 5. 상태 확인
+docker-compose ps
+curl http://localhost:8000/health
+```
+
+### Docker 관련 파일
+
+```
+docker/
+├── Dockerfile              # DTUMOS 메인 이미지
+├── Dockerfile.viz          # React 시각화 이미지
+├── docker-compose.yml      # 전체 스택
+├── docker-compose.osrm.yml # OSRM 단독
+└── docker-compose.dev.yml  # 개발용 (볼륨 마운트)
+```
+
+---
+
 ## Pending Tasks
 
 ### Phase C: Multi-modal (별도 브랜치)
@@ -190,10 +322,21 @@ src/dtumos/data/
 
 > **마이그레이션 원칙**: Pydantic 적용, 타입 힌트, 테스트 작성 후 modules/ 코드 제거
 
+### Phase D: Docker 패키징 & 온프레미스 배포
+| Task | Status | 설명 |
+|------|--------|------|
+| Dockerfile 작성 | ⬚ | DTUMOS 메인 이미지 |
+| docker-compose.yml 통합 | ⬚ | 전체 스택 (API, OSRM, Redis, Viz) |
+| OSRM 데이터 준비 스크립트 | ⬚ | 지역별 osrm 파일 다운로드/빌드 |
+| 환경변수 관리 | ⬚ | .env 템플릿, 시크릿 처리 |
+| 헬스체크 & 모니터링 | ⬚ | /health 엔드포인트, 로깅 |
+| 배포 문서 | ⬚ | 설치 가이드, 트러블슈팅 |
+
 ---
 
 ## 참고
 
 - 완료된 작업 이력: `CHANGELOG.md`
+- Agentic AI 방향성: `agentic_ai_development.md`
 - 사용자 문서: `docs/` (mdBook)
 - 배포 URL: https://DTUMOS.github.io/docs/
