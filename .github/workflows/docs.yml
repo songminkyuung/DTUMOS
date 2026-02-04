@@ -21,7 +21,9 @@ jobs:
           mdbook-version: 'latest'
 
       - name: Build documentation
-        run: mdbook build docs
+        run: |
+          mdbook build docs
+          cp docs/README.md docs/book/README.md
 
       - name: Deploy to docs repo
         uses: peaceiris/actions-gh-pages@v4
