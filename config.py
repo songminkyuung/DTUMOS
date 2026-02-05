@@ -23,10 +23,10 @@ BOUNDARY_PATH = "data/etc/seongnam_boundary.geojson"
 # =========== TIME SETTINGS ===========
 BASE_DATE = "2024-04-18"
 TIME_RANGE_START = 1080  # 18:00 (분 단위)
-TIME_RANGE_END = 1090    # 18:30 (분 단위)
+TIME_RANGE_END = 1110    # 18:30 (분 단위)
 
 # =========== FLEET SETTINGS ===========
-NUM_TAXIS = 30          # 택시 대수 (전체: 950)
+NUM_TAXIS = 100          # 택시 대수 (전체: 950)
 USE_SHIFT = True         # 교대 근무 스케줄 사용
 RANDOM_SEED = 42         # 재현성을 위한 난수 시드
 
