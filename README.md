@@ -9,25 +9,24 @@ DTUMOS is a comprehensive digital twin system for simulating and optimizing larg
 ## Quick Start
 
 ```bash
-# 1. 저장소 클론
+# 1. 저장소 클론 & 패키지 설치
 git clone <repository-url>
 cd DTUMOS
-
-# 2. 패키지 설치
 pip install -e ".[all]"
 
-# 3. 환경변수 설정
-cp .env.example .env   # .env 파일 생성 후 MAPBOX_TOKEN 등 입력
+# 2. 환경변수 설정
+cp .env.example .env   # MAPBOX_TOKEN, OSRM 경로 등 입력
 
-# 4. OSRM 서버 실행 (Docker 필요, 선택사항)
+# 3. OSRM Docker 설치 & 실행 (초기 세팅은 아래 OSRM 섹션 참고)
 docker compose -f docker/docker-compose.osrm.yml --env-file .env up -d
 
-# 5. 시뮬레이션 실행
+# 4. 시뮬레이션 실행
 python main.py
 ```
 
-> OSRM Docker 없이도 실행 가능합니다 (public 서버로 자동 fallback, 단 느림).
-> 로컬 OSRM을 세팅하면 **10배 이상 빨라집니다** ([OSRM 설정](#osrm-routing-engine-optional) 참고).
+> OSRM Docker를 먼저 실행한 뒤 `python main.py`를 실행합니다.
+> OSRM 초기 설치 방법은 [OSRM 설정](#osrm-routing-engine-optional)을 참고하세요.
+> Docker 없이도 실행은 되지만 public 서버 fallback으로 느립니다.
 
 ---
 
