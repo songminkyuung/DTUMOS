@@ -6,416 +6,464 @@ DTUMOS is a comprehensive digital twin system for simulating and optimizing larg
 
 ---
 
-## 📋 Table of Contents
+## Quick Start
 
-- [Key Features](#key-features)
-- [Project Structure](#project-structure)
+```bash
+# 1. 저장소 클론
+git clone <repository-url>
+cd DTUMOS
+
+# 2. 패키지 설치
+pip install -e ".[all]"
+
+# 3. Mapbox 토큰 설정 (시각화용)
+echo "MAPBOX_TOKEN=pk.your_token_here" > .env
+
+# 4. 실행
+python main.py
+```
+
+OSRM 라우팅 서버가 없어도 **public 서버로 자동 fallback**되어 실행됩니다.
+로컬 OSRM Docker를 세팅하면 10배 이상 빨라집니다 ([OSRM 설정](#osrm-routing-engine-optional) 참고).
+
+---
+
+## Table of Contents
+
+- [Quick Start](#quick-start)
 - [Installation](#installation)
-- [Usage](#usage)
-- [Configuration Options](#configuration-options)
-- [Module Description](#module-description)
+- [Configuration](#configuration)
+- [OSRM Routing Engine (Optional)](#osrm-routing-engine-optional)
 - [Visualization](#visualization)
-- [Requirements](#requirements)
+- [Project Structure](#project-structure)
+- [Module Description](#module-description)
 - [Core Algorithms](#core-algorithms)
 - [Simulation Process](#simulation-process)
 - [Simulation Metrics](#simulation-metrics)
 
 ---
 
-## 🚀 Key Features
+## Installation
 
-### 1. **Data Preprocessing**
-- Process real operational data from urban mobility systems
-- Filter data within defined geographic boundaries
-- Normalize passenger and vehicle data for simulation
+### Prerequisites
 
-### 2. **Vehicle Simulation**
-- Configurable fleet size
-- Shift-based work schedule simulation
-- Time-based operation pattern reproduction
-- Realistic vehicle behavior modeling
+- **Python 3.10+** (conda 또는 venv)
+- **Node.js 18+** (시각화용, 선택)
+- **Docker** (OSRM 로컬 실행용, 선택)
 
-### 3. **Optimized Dispatch**
-- Optimal dispatch algorithm using OR-Tools
-- Cost matrix-based passenger-vehicle matching
-- MIP (Mixed Integer Programming) based optimization
-- Scalable to large-scale urban environments
+### Step 1: Python 환경
 
-### 4. **Result Visualization**
-- Interactive dashboard generation
-- Time-series operation status charts
-- Map-based spatial analysis
-- Fleet operation efficiency analysis
-- Real-time performance monitoring
-
----
-
-## 📁 Project Structure
-
-```
-DTUMOS/
-├── main.py                          # Main execution script
-├── requirements.txt                 # Python package dependencies
-├── data/                           # Data directory
-│   ├── etc/                        # Raw data files
-│   │   ├── Seongnam_Taxi_20240418.csv  # Example dataset
-│   │   └── seongnam_boundary.geojson   # Example boundary file
-│   └── agents/                     # Preprocessed agent data
-│       ├── passenger/              # Passenger data
-│       └── vehicle/                # Vehicle data
-├── modules/                        # Core modules
-│   ├── preprocess/                # Data preprocessing
-│   │   ├── passenger_preprocessor.py
-│   │   ├── vehicle_preprocessor.py
-│   │   └── data_preprocessor.py
-│   ├── engine/                    # Simulation engine
-│   │   ├── simulator.py          # Main simulator
-│   │   ├── config_manager.py     # Configuration management
-│   │   ├── io_manager.py         # I/O management
-│   │   └── state_updater.py      # State updates
-│   ├── dispatch/                  # Dispatch algorithms
-│   │   ├── dispatch_algorithms.py # Optimization algorithms
-│   │   ├── cost_matrix.py        # Cost matrix calculation
-│   │   └── dispatch_flow.py      # Dispatch flow control
-│   ├── routing/                   # Route calculation
-│   │   └── osrm_client.py        # OSRM client
-│   ├── analytics/                 # Analysis and visualization
-│   │   ├── dashboard.py          # Dashboard generation
-│   │   ├── service_charts.py     # Service charts
-│   │   ├── fleet_charts.py       # Fleet operation charts
-│   │   └── spatial_charts.py     # Spatial analysis charts
-│   └── utils/                     # Utilities
-│       └── distance_utils.py     # Distance calculation
-└── visualization/                 # Visualization resources
-    ├── dashboard/                 # Dashboard HTML/JS
-    └── simulation/                # Simulation visualization
-```
-
----
-
-## 🔧 Installation
-
-### 1. Clone the Repository
 ```bash
-git clone <repository-url>
-cd DTUMOS
-```
+# conda 사용 시
+conda create -n dtumos python=3.12
+conda activate dtumos
 
-### 2. Create and Activate Virtual Environment (Recommended)
-```bash
+# 또는 venv 사용 시
 python -m venv venv
-source venv/bin/activate  # Linux/Mac
-# or
+source venv/bin/activate  # macOS/Linux
 venv\Scripts\activate     # Windows
 ```
 
-### 3. Install Dependencies
+### Step 2: 패키지 설치
+
 ```bash
-pip install -r requirements.txt
+pip install -e ".[all]"
 ```
+
+설치 옵션:
+
+| 명령어 | 설명 |
+|--------|------|
+| `pip install -e .` | 코어만 (시뮬레이션 실행) |
+| `pip install -e ".[api]"` | + REST API (FastAPI) |
+| `pip install -e ".[mcp]"` | + MCP 서버 |
+| `pip install -e ".[agentic]"` | + LangGraph 에이전트 |
+| `pip install -e ".[all]"` | 전부 설치 |
+
+### Step 3: 환경변수 설정
+
+```bash
+cp .env.example .env  # 또는 직접 생성
+```
+
+`.env` 파일:
+```
+MAPBOX_TOKEN=pk.your_mapbox_token     # 시각화 지도용 (필수)
+OSRM_SERVER=http://localhost:5001     # 커스텀 OSRM 서버 (선택)
+ANTHROPIC_API_KEY=sk-ant-...          # Agentic AI용 (선택)
+```
+
+Mapbox 토큰은 [mapbox.com](https://account.mapbox.com/access-tokens/)에서 무료로 발급받을 수 있습니다.
 
 ---
 
-## 💻 Usage
+## Configuration
 
-### Basic Execution
-
-```bash
-python main.py
-```
-
-### Main Configuration Parameters (modify in main.py)
+시뮬레이션 설정은 `config.py`에서 수정합니다:
 
 ```python
-# Data Configuration
-BASE_DATE = "2024-04-18"              # Simulation date
-TIME_RANGE_START = 1080               # Start time in minutes (18:00)
-TIME_RANGE_END = 1260                 # End time in minutes (21:00)
+# 시간 설정 (분 단위, 자정 기준)
+TIME_RANGE_START = 1080  # 18:00
+TIME_RANGE_END = 1260    # 21:00
 
-# Fleet Configuration
-NUM_TAXIS = 950                       # Number of vehicles in simulation
-USE_SHIFT = True                      # Enable shift-based scheduling
-RANDOM_SEED = 42                      # Random seed for reproducibility
+# 차량 설정
+NUM_TAXIS = 100          # 택시 대수
 
-# Simulation Configuration
-base_configs['dispatch_mode'] = 'in_order'  # Dispatch mode
-base_configs['matrix_mode'] = 'haversine_distance'  # Distance calculation method
-base_configs['target_region'] = 'Your City, Country'  # Target region
+# 배차 알고리즘
+DISPATCH_MODE = 'in_order'       # 'in_order' | 'optimization'
+MATRIX_MODE = 'street_distance'  # 'haversine_distance' | 'street_distance' | 'ETA'
+
+# 라우팅
+FAST_ROUTING = False  # True: 직선 경로 (빠름), False: 도로망 경로 (정확)
 ```
-
----
-
-## ⚙️ Configuration Options
 
 ### Dispatch Mode
-- `in_order`: Sequential dispatch (FIFO-based)
-- `optimization`: Optimization-based dispatch using OR-Tools
 
-### Matrix Mode (Distance Calculation)
-- `haversine_distance`: Straight-line distance using Haversine formula
-- `osrm`: Actual road distance using OSRM (Open Source Routing Machine)
+| 모드 | 설명 | 속도 |
+|------|------|------|
+| `in_order` | 순차 배차 (FIFO) | 빠름 |
+| `optimization` | OR-Tools 최적화 배차 | 느리지만 최적 |
+
+### Matrix Mode
+
+| 모드 | 설명 | 요구사항 |
+|------|------|----------|
+| `haversine_distance` | 직선 거리 | 없음 |
+| `street_distance` | 도로망 거리 (OSRM) | OSRM 서버 |
+| `ETA` | 도착 예정 시간 | OSRM + ETA 모델 |
 
 ### Time Configuration
-- Time is specified in **minutes from midnight**
-- Examples:
-  - `1080` = 18:00 (6:00 PM)
-  - `1260` = 21:00 (9:00 PM)
-  - `0` = 00:00 (midnight)
+
+시간은 **자정 기준 분 단위**로 입력합니다:
+
+| 값 | 시각 |
+|----|------|
+| `0` | 00:00 |
+| `480` | 08:00 |
+| `1080` | 18:00 |
+| `1440` | 24:00 |
 
 ---
 
-## 📦 Module Description
+## OSRM Routing Engine (Optional)
 
-### 1. **Preprocess Module**
-- `passenger_preprocessor.py`: Passenger data preprocessing and filtering
-- `vehicle_preprocessor.py`: Vehicle data generation and schedule configuration
-- `data_preprocessor.py`: Integrated data preprocessing
+OSRM은 도로망 기반 경로/거리 계산에 사용됩니다.
 
-**Key Functions:**
-- Data filtering within regional boundaries
-- Time-based data cropping
-- Shift schedule generation
-- Data validation and normalization
+### OSRM 없이 실행
 
-### 2. **Engine Module**
-- `simulator.py`: Main simulation logic and orchestration
-- `config_manager.py`: Configuration management and validation
-- `state_updater.py`: Passenger/vehicle state updates
-- `io_manager.py`: Result saving and loading
+**아무 설정 없이 실행 가능합니다.** OSRM 서버가 없으면 자동으로 public 서버(`router.project-osrm.org`)를 사용합니다. 단, public 서버는 속도가 느리고 rate limit이 있어 대규모 시뮬레이션에는 적합하지 않습니다.
 
-**Simulation Process:**
-1. Initial data loading and validation
-2. Time-step based iterative simulation
-3. Passenger request processing
-4. Vehicle dispatch and state updates
-5. Result recording and persistent storage
+### 서버 감지 우선순위
 
-### 3. **Dispatch Module**
-- `dispatch_algorithms.py`: OR-Tools based optimization
-- `cost_matrix.py`: Passenger-vehicle cost matrix calculation
-- `dispatch_flow.py`: Dispatch flow control and coordination
+```
+1. OSRM_SERVER 환경변수 (사용자 지정)
+2. 로컬 Docker OSRM (localhost:5001~5004)
+3. Public OSRM 서버 (자동 fallback)
+```
 
-**Optimization Algorithm:**
-- MIP (Mixed Integer Programming) based
-- Cost minimization objective function
-- Constraints:
-  - Each vehicle is assigned at most 1 passenger at a time
-  - Each passenger is assigned exactly 1 vehicle
-- Scalable for large-scale fleet operations
+### 로컬 OSRM Docker 설정 (권장)
 
-### 4. **Analytics Module**
-- `dashboard.py`: Automatic dashboard generation
-- `service_charts.py`: Service metric charts and KPIs
-- `fleet_charts.py`: Fleet operation charts
-- `spatial_charts.py`: Map-based spatial analysis
+로컬 OSRM은 public 대비 **10배 이상 빠릅니다**.
 
-**Generated Charts:**
-- Time-series waiting passenger count
-- Vehicle utilization rate
-- Service success/failure rate
-- Regional demand heatmap
-- Fleet distribution analysis
+#### 0. Docker 설치
 
-### 5. **Routing Module**
-- `osrm_client.py`: OSRM (Open Source Routing Machine) API client
-- Real-world road network routing
-- Distance and time estimation
+Docker가 없다면 먼저 설치합니다:
 
-### 6. **Utils Module**
-- `distance_utils.py`: Haversine distance calculation and utilities
-- Geographic coordinate processing
-
----
-
-## 📊 Visualization
-
-### View Results After Simulation
+- **macOS**: [Docker Desktop for Mac](https://docs.docker.com/desktop/install/mac-install/) 설치 후 실행
+- **Ubuntu/Linux**: `sudo apt-get install docker.io docker-compose-plugin`
+- **Windows**: [Docker Desktop for Windows](https://docs.docker.com/desktop/install/windows-install/) 설치
 
 ```bash
-# 1. Open HTML Dashboard
-open ./visualization/dashboard/assets/html/index_<simulation_name>.html
+# 설치 확인
+docker --version
+docker compose version
+```
 
-# 2. Or Run Interactive Dashboard with npm
+#### 1. 한국 OSM 데이터 다운로드 (~200MB)
+
+```bash
+mkdir -p data/osrm && cd data/osrm
+wget https://download.geofabrik.de/asia/south-korea-latest.osm.pbf
+```
+
+> 다른 지역: [download.geofabrik.de](https://download.geofabrik.de/)에서 원하는 지역의 `.osm.pbf` 파일을 다운로드
+
+#### 2. OSRM 전처리 (최초 1회, ~10분)
+
+다운로드한 OSM 데이터를 OSRM이 사용할 수 있는 형식으로 변환합니다:
+
+```bash
+# Extract: OSM에서 도로망 추출
+docker run -t -v $(pwd):/data osrm/osrm-backend \
+  osrm-extract -p /opt/car.lua /data/south-korea-latest.osm.pbf
+
+# Partition: 그래프 분할 (MLD 알고리즘)
+docker run -t -v $(pwd):/data osrm/osrm-backend \
+  osrm-partition /data/south-korea-latest.osrm
+
+# Customize: 가중치 계산
+docker run -t -v $(pwd):/data osrm/osrm-backend \
+  osrm-customize /data/south-korea-latest.osrm
+```
+
+완료 후 `data/osrm/` 폴더에 `south-korea-latest.osrm` 등 여러 파일이 생성됩니다 (~2.4GB).
+이 전처리는 최초 1회만 실행하면 됩니다.
+
+#### 3. OSRM 서버 실행
+
+```bash
+cd ../../docker  # 프로젝트 루트의 docker/ 디렉토리
+docker compose -f docker-compose.osrm.yml up -d
+```
+
+기본 4개 인스턴스가 포트 5001~5004에서 실행됩니다. CPU 코어 수에 따라 `docker-compose.osrm.yml`에서 인스턴스 수를 조정할 수 있습니다.
+
+#### 4. 동작 확인
+
+```bash
+curl "http://localhost:5001/table/v1/driving/127.0,37.5;127.1,37.6"
+# {"code":"Ok", "durations":[[0,1395.7],[1468.8,0]], ...} 형태로 응답되면 정상
+```
+
+#### 5. 서버 관리
+
+```bash
+docker compose -f docker/docker-compose.osrm.yml up -d    # 시작
+docker compose -f docker/docker-compose.osrm.yml down      # 중지
+docker compose -f docker/docker-compose.osrm.yml logs -f    # 로그 확인
+```
+
+OSRM 서버가 실행 중이면 `python main.py` 시 자동으로 감지됩니다.
+자세한 설정은 `docker/README.md`를 참고하세요.
+
+### 커스텀 OSRM 서버
+
+원격 서버 또는 다른 포트를 사용하려면:
+
+```bash
+# .env에 설정
+OSRM_SERVER=http://your-server:5000
+
+# 또는 실행 시 지정
+OSRM_SERVER=http://192.168.1.100:5001 python main.py
+```
+
+---
+
+## Visualization
+
+### 시뮬레이션 맵 시각화 (React)
+
+```bash
 cd visualization/simulation
-npm install
-npm run dev
+npm install   # 최초 1회
+npm start     # http://localhost:3000
 ```
 
-### Generated Result Files
+시뮬레이션 실행 후 자동으로 `visualization/simulation/public/data/`에 결과가 복사되며,
+`config.py`에서 `AUTO_LAUNCH_VIZ = True`로 설정하면 시뮬레이션 완료 후 자동 실행됩니다.
+
+### 대시보드 (HTML)
+
+시뮬레이션 완료 시 자동 생성됩니다:
+
+```bash
+open visualization/dashboard/assets/html/index_<simulation_name>.html
+```
+
+### 결과 파일 구조
 
 ```
-simul_result/
-└── scenario_base/
-    └── <timestamp>/
-        ├── passenger_marker.json    # Passenger marker data
-        ├── trip.json               # Trip records
-        ├── record.csv              # Simulation records
-        └── result.json             # Comprehensive results
+simul_result/scenario_base/<simulation_name>/
+├── passenger_marker.json   # 승객 위치/상태
+├── vehicle_marker.json     # 차량 위치/상태
+├── trip.json               # 운행 기록
+├── record.csv              # 시뮬레이션 지표 (시계열)
+└── result.json             # 종합 결과
 ```
 
 ---
 
-## 📝 Requirements
+## Project Structure
 
-### Python Version
-- Python 3.8 or higher
-
-### Key Packages
-- `pandas`: Data processing and manipulation
-- `numpy`: Numerical computation
-- `geopandas`: Geographic data processing
-- `folium`: Interactive map visualization
-- `plotly`: Interactive charts and graphs
-- `ortools`: Optimization algorithms (Google OR-Tools)
-- `osmnx`: OpenStreetMap road network data
-- `matplotlib`: Static chart generation
-- `shapely`: Geometric operations
-
-See `requirements.txt` for complete package list
+```
+DTUMOS/
+├── main.py                     # 시뮬레이션 실행 진입점
+├── config.py                   # 시뮬레이션 설정
+├── pyproject.toml              # 패키지 설정 & 의존성
+│
+├── modules/                    # 시뮬레이션 엔진 (코어)
+│   ├── engine/                 # Simulator, config, state
+│   ├── dispatch/               # 배차 알고리즘
+│   ├── routing/                # OSRM 클라이언트
+│   ├── preprocess/             # 데이터 전처리
+│   ├── analytics/              # 대시보드, 차트
+│   └── utils/                  # 유틸리티
+│
+├── src/dtumos/                 # 패키지 인터페이스
+│   ├── cli/                    # CLI (dtumos 명령어)
+│   ├── mcp/                    # MCP 서버
+│   ├── api/                    # REST API (FastAPI)
+│   ├── agentic/                # LangGraph 에이전트
+│   ├── core/                   # 스키마, 타입, 설정
+│   └── data/                   # 데이터 관리
+│
+├── visualization/              # 시각화
+│   ├── simulation/             # React 맵 시각화
+│   └── dashboard/              # HTML 대시보드
+│
+├── data/                       # 입력 데이터
+├── docker/                     # Docker 설정
+└── docs/                       # 문서 (mdBook)
+```
 
 ---
 
-## 🔍 Core Algorithms
+## Module Description
+
+### Preprocess
+- `passenger_preprocessor.py`: 승객 데이터 전처리 (지역 필터, 시간 필터)
+- `vehicle_preprocessor.py`: 차량 초기 위치 생성, 교대 스케줄
+- `data_preprocessor.py`: 통합 데이터 전처리
+
+### Engine
+- `simulator.py`: 시뮬레이션 루프 (분 단위 시간 진행)
+- `config_manager.py`: 설정 관리
+- `state_updater.py`: 승객/차량 상태 업데이트
+- `io_manager.py`: 결과 저장
+
+### Dispatch
+- `dispatch_flow.py`: 배차 흐름 제어
+- `dispatch_algorithms.py`: OR-Tools 최적화 알고리즘
+- `cost_matrix.py`: 비용 행렬 계산 (Haversine / OSRM Table API)
+
+### Routing
+- `osrm_client.py`: OSRM 라우팅 (경로, 거리, 시간)
+- `osrm_table.py`: OSRM Table API (배치 거리 행렬)
+- `osrm_docker.py`: Docker OSRM 자동 관리
+
+### Analytics
+- `dashboard.py`: 대시보드 생성
+- `service_charts.py`: 서비스 지표 차트
+- `fleet_charts.py`: 차량 운영 차트
+- `spatial_charts.py`: 공간 분석 (Mapbox 지도)
+
+---
+
+## Core Algorithms
 
 ### OR-Tools Based Dispatch Optimization
 
 **Objective Function:**
 ```
-Minimize: Σ cost[i,j] × x[i,j]
-          i,j
+Minimize: Sigma cost[i,j] * x[i,j]
 ```
-
-Where:
-- `x[i,j]` is a binary decision variable (1 if vehicle i is assigned to passenger j, 0 otherwise)
-- `cost[i,j]` is the cost of assigning vehicle i to passenger j (distance or time)
 
 **Constraints:**
 ```
-Σ x[i,j] ≤ 1  for all i  (Each vehicle is assigned at most 1 passenger)
-j
-
-Σ x[i,j] = 1  for all j  (Each passenger is assigned exactly 1 vehicle)
-i
-
-x[i,j] ∈ {0, 1}  for all i,j
+Sigma_j x[i,j] <= 1   for all i  (차량당 최대 1명 배정)
+Sigma_i x[i,j] = 1    for all j  (승객당 정확히 1대 배정)
+x[i,j] in {0, 1}
 ```
 
 **Cost Matrix:**
-- Distance or time between vehicles and passengers
-- Uses Haversine distance or OSRM route distance
-- Dynamically computed based on current vehicle positions
+- 차량-승객 간 거리 또는 시간
+- Haversine (직선) 또는 OSRM (도로망) 기반
+- 현재 차량 위치 기준 실시간 계산
 
 ---
 
-## 📖 Simulation Process
+## Simulation Process
 
 ```
-1. Data Loading
-   ↓
-2. Preprocessing (Passengers/Vehicles)
-   ├─ Load raw operational data
-   ├─ Filter by geographic boundaries
-   ├─ Normalize timestamps
-   └─ Generate vehicle schedules
-   ↓
-3. Simulation Initialization
-   ├─ Initialize vehicle states
-   ├─ Load passenger requests
-   └─ Setup data structures
-   ↓
-4. [Time Loop] - Iterate through each time step
-   ├─ Extract new passenger requests
-   ├─ Update vehicle states (position, availability)
-   ├─ Execute dispatch algorithm
-   ├─ Match passengers and vehicles
-   ├─ Update trip records
-   └─ Record metrics
-   ↓
-5. Result Analysis and Visualization
-   ├─ Calculate KPIs
-   ├─ Generate charts
-   └─ Create spatial visualizations
-   ↓
-6. Dashboard Generation
-   └─ Export interactive HTML dashboard
+1. 데이터 전처리
+   ├── 원시 데이터 로드 (택시 운행 기록)
+   ├── 지역 경계 필터링
+   └── 차량 초기 위치 생성 (OSM 도로망 기반)
+
+2. 시뮬레이션 실행 (분 단위 루프)
+   ├── 신규 승객 요청 추출
+   ├── 차량 상태 업데이트 (위치, 가용 여부)
+   ├── 배차 알고리즘 실행
+   ├── 승객-차량 매칭
+   └── 지표 기록
+
+3. 결과 분석 및 시각화
+   ├── KPI 계산
+   ├── 대시보드 차트 생성
+   └── 시각화 데이터 생성
 ```
 
 ---
 
-## 🎯 Simulation Metrics
+## Simulation Metrics
 
-The simulation records the following key performance indicators:
+| 지표 | 설명 |
+|------|------|
+| `waiting_passenger_cnt` | 대기 승객 수 (시간별) |
+| `fail_passenger_cnt` | 서비스 실패 승객 수 (누적) |
+| `empty_vehicle_cnt` | 유휴 차량 수 |
+| `driving_vehicle_cnt` | 운행 중 차량 수 |
+| `iter_time(second)` | 시뮬레이션 스텝 처리 시간 |
 
-- **waiting_passenger_cnt**: Number of waiting passengers at each time step
-- **fail_passenger_cnt**: Cumulative number of passengers who failed to get service
-- **empty_vehicle_cnt**: Number of available/idle vehicles
-- **driving_vehicle_cnt**: Number of vehicles currently in service
-- **iter_time(second)**: Computation time for each simulation step
-
-### Additional Analysis Metrics:
-- Service success rate
-- Average waiting time
-- Vehicle utilization rate
-- Distance traveled (empty vs. occupied)
-- Demand patterns by time and location
-
----
-
-## 🔧 Customization
-
-### Adding Custom Datasets
-
-1. Prepare your data in CSV format with required columns
-2. Update the boundary file (GeoJSON) for your target region
-3. Modify configuration in `main.py`:
-   ```python
-   RAW_DATA_PATH = "data/etc/your_data.csv"
-   BOUNDARY_PATH = "data/etc/your_boundary.geojson"
-   base_configs['target_region'] = 'Your City, Country'
-   ```
-
-### Extending Dispatch Algorithms
-
-Implement custom dispatch logic in `modules/dispatch/dispatch_algorithms.py`
+### 분석 지표
+- 서비스 성공률
+- 평균 대기 시간
+- 차량 가동률
+- 공차/실차 거리 비율
+- 시간/지역별 수요 패턴
 
 ---
 
-## 🤝 Contributing
+## Troubleshooting
 
-Bug reports, feature suggestions, and Pull Requests are welcome!
+### `ModuleNotFoundError: No module named 'pandas'`
+패키지가 설치되지 않은 상태입니다:
+```bash
+pip install -e ".[all]"
+```
 
-### How to Contribute:
-1. Fork the repository
-2. Create a feature branch
-3. Make your changes
-4. Submit a pull request
+### `OSRM request failed: Cannot connect to host localhost:5001`
+로컬 OSRM이 없습니다. **정상 동작** - public 서버로 자동 fallback됩니다.
+속도가 필요하면 [OSRM Docker 설정](#로컬-osrm-docker-설정-권장)을 참고하세요.
+
+### `Invalid value for 'accesstoken' property of layout.mapbox`
+Mapbox 토큰이 설정되지 않았습니다:
+```bash
+echo "MAPBOX_TOKEN=pk.your_token" > .env
+```
+
+### `npm error: Could not read package.json`
+시각화 의존성이 설치되지 않았습니다:
+```bash
+cd visualization/simulation
+npm install
+```
+
+### `python: command not found` (conda 사용 시)
+conda base 환경이 활성화되지 않은 상태입니다:
+```bash
+conda activate base
+# 또는 자동 활성화 설정
+conda config --set auto_activate_base true
+```
 
 ---
 
-## 📄 License
+## License
 
 Please check the repository for license information.
 
 ---
 
-## 📧 Contact
+## Acknowledgments
 
-If you have any questions about the project, please open an issue on GitHub.
-
----
-
-## 🙏 Acknowledgments
-
-- **OSRM** (Open Source Routing Machine) - Routing engine
-- **OR-Tools** (Google Optimization Tools) - Optimization algorithms
-- **OpenStreetMap** - Geographic data
+- [OSRM](http://project-osrm.org/) - Open Source Routing Machine
+- [OR-Tools](https://developers.google.com/optimization) - Google Optimization Tools
+- [OpenStreetMap](https://www.openstreetmap.org/) - Geographic data
+- [Mapbox](https://www.mapbox.com/) - Map visualization
+- [deck.gl](https://deck.gl/) - WebGL-powered visualization
 
 ---
 
-## 📚 Publications
-
-If you use DTUMOS in your research, please cite appropriately.
-
----
-
-**Last Updated**: 2024-04-18
+**Last Updated**: 2025-02-05
