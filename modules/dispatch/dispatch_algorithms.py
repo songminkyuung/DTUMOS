@@ -4,7 +4,6 @@ import itertools
 from itertools import repeat
 from ortools.linear_solver import pywraplp
 
-from .cost_matrix import dispatch_cost_matrix
 
 
 # Optimization-based dispatch using OR-Tools
@@ -75,42 +74,41 @@ def ortools_dispatch(active_passenger, empty_vehicle, cost_matrix):
     return dispatch_inf
 
 
-# Sequential first-come-first-served dispatch
-def in_order_dispatch(active_ps, empty_vh, time, simul_configs):
-    
-    active_passengers = active_ps.copy()
-    empty_vehicles = empty_vh.copy()
+# Sequential first-come-first-served dispatch using pre-computed cost matrix
+def in_order_dispatch(active_passengers, empty_vehicles, cost_matrix):
+    """Greedy first-come-first-served dispatch using pre-computed cost matrix.
+
+    Cost matrix orientation: larger set is rows, smaller set is columns.
+    """
+    n_passengers = len(active_passengers)
+    n_vehicles = len(empty_vehicles)
 
     vehicle_iloc = []
     passenger_iloc = []
     iloc_distance = []
+    used_vehicles = set()
 
-    # Process passengers in order
-    for idx, row in active_passengers.iterrows():
-        if len(empty_vehicles) != 0:
-            # Prepare single passenger data
-            P_geo = pd.DataFrame(row).T.reset_index(drop=True)
-            V_geo = empty_vehicles
-            
-            # Calculate cost matrix for current passenger
-            cost_matrix = dispatch_cost_matrix(P_geo, V_geo, time, simul_configs)
-            
-            # Find closest vehicle
-            cost_min_idx = np.argmin(cost_matrix)
-            vehicle_idx = empty_vehicles.iloc[[cost_min_idx]].index[0]
-            
-            match_distance = cost_matrix[cost_min_idx]
-
-            # Remove matched vehicle from available pool
-            empty_vehicles = empty_vehicles.loc[(empty_vehicles.index != vehicle_idx)]
-            
-            # Record match
-            vehicle_iloc.append(vehicle_idx)
-            passenger_iloc.append(idx)
-            iloc_distance.append(match_distance) 
-        else:
+    for p_idx in range(n_passengers):
+        if len(used_vehicles) >= n_vehicles:
             break
-        
-    dispatch_inf = {'vehicle': vehicle_iloc, 'passenger': passenger_iloc, 'distance': iloc_distance} 
-    
-    return dispatch_inf
+
+        # Get costs for this passenger to all vehicles
+        if n_passengers >= n_vehicles:
+            # cost_matrix shape: (n_passengers, n_vehicles)
+            costs = cost_matrix[p_idx].copy()
+        else:
+            # cost_matrix shape: (n_vehicles, n_passengers)
+            costs = cost_matrix[:, p_idx].copy()
+
+        # Mask out already-assigned vehicles
+        for v in used_vehicles:
+            costs[v] = float('inf')
+
+        best_v = int(np.argmin(costs))
+
+        used_vehicles.add(best_v)
+        vehicle_iloc.append(best_v)
+        passenger_iloc.append(p_idx)
+        iloc_distance.append(float(costs[best_v]))
+
+    return {'vehicle': vehicle_iloc, 'passenger': passenger_iloc, 'distance': iloc_distance}

@@ -63,7 +63,15 @@ from modules.dispatch.dispatch_algorithms import in_order_dispatch, ortools_disp
 
 
 # Convert travel time to ETA result using prediction model
-def change_travel_time_to_eta_result(data, time, simul_configs):
+def change_travel_time_to_eta_result(data, time, simul_configs, osrm_distances=None):
+    """Predict travel time using ETA model.
+
+    Args:
+        data: Nx4 array of [origin_lat, origin_lon, dest_lat, dest_lon]
+        time: Current simulation time in minutes
+        simul_configs: Simulation configuration
+        osrm_distances: Pre-computed OSRM distances in km (avoids redundant OSRM calls)
+    """
     YMD = simul_configs['YMD']
     eta_model = simul_configs['eta_model']
 
@@ -73,26 +81,26 @@ def change_travel_time_to_eta_result(data, time, simul_configs):
 
     target_weekday = YMD.weekday()
     target_holiday = 1 if target_weekday >= 5 else 0
-    
+
     # Extract location coordinates
     ride_lat = data[:, 0]
     ride_lon = data[:, 1]
-    
+
     alight_lat = data[:, 2]
     alight_lon = data[:, 3]
-    
+
     # Create input dataframe for ETA model
     eta_inputData = pd.DataFrame({
-                                    "minute": target_minute, 
-                                    'hour': target_hour, 
-                                    'weekday': target_weekday, 
-                                    'holiday': target_holiday, 
-                                    "ride_lat": ride_lat, 
-                                    "ride_lon": ride_lon, 
-                                    'alight_lat': alight_lat, 
+                                    "minute": target_minute,
+                                    'hour': target_hour,
+                                    'weekday': target_weekday,
+                                    'holiday': target_holiday,
+                                    "ride_lat": ride_lat,
+                                    "ride_lon": ride_lon,
+                                    'alight_lat': alight_lat,
                                     'alight_lon': alight_lon
     })
-    
+
     # Convert to categorical types
     for col in ['minute', 'hour', 'weekday', 'holiday']:
         eta_inputData[col] = eta_inputData[col].astype('category')
@@ -100,26 +108,30 @@ def change_travel_time_to_eta_result(data, time, simul_configs):
     # Add distance features for metro region
     if simul_configs['relocation_region'] == 'metro':
         eta_inputData['straight_distance'] = calculate_straight_distance(
-        eta_inputData['ride_lat'].values, 
-        eta_inputData['ride_lon'].values,
-        eta_inputData['alight_lat'].values,
-        eta_inputData['alight_lon'].values
-    )
-        
-        # Batch OSRM calls for better performance
-        coords_list = [
-            [row['ride_lat'], row['ride_lon'], row['alight_lat'], row['alight_lon']]
-            for _, row in eta_inputData.iterrows()
-        ]
-        osrm_rs = osrm_routing_batch(coords_list)
-        
-        eta_inputData['osrm_distance'] = [
-            rs['distance'] / 1000 if rs is not None else 0.5 
-            for rs in osrm_rs
-        ]
-        
-        eta_inputData = eta_inputData[['weekday', 'holiday', 'hour', 
-                                       'minute', 'straight_distance', 'osrm_distance']]   
+            eta_inputData['ride_lat'].values,
+            eta_inputData['ride_lon'].values,
+            eta_inputData['alight_lat'].values,
+            eta_inputData['alight_lon'].values
+        )
+
+        if osrm_distances is not None:
+            # Use pre-computed distances (no redundant OSRM calls)
+            eta_inputData['osrm_distance'] = osrm_distances
+        else:
+            # Fallback: compute via OSRM
+            coords_list = [
+                [row['ride_lat'], row['ride_lon'], row['alight_lat'], row['alight_lon']]
+                for _, row in eta_inputData.iterrows()
+            ]
+            osrm_rs = osrm_routing_batch(coords_list)
+
+            eta_inputData['osrm_distance'] = [
+                rs['distance'] / 1000 if rs is not None else 0.5
+                for rs in osrm_rs
+            ]
+
+        eta_inputData = eta_inputData[['weekday', 'holiday', 'hour',
+                                       'minute', 'straight_distance', 'osrm_distance']]
 
     # Predict travel time
     eta_result = eta_model.predict(eta_inputData)
@@ -209,10 +221,14 @@ def address_current_active_vehicle(current_active_vehicle, time, save_path, simu
                 else:
                     routing_result_D[idx] = _fast_route(D[idx])
 
-    # Apply ETA model if available
+    # Apply ETA model if available (reuse pre-computed distances, no redundant OSRM calls)
     if simul_configs['eta_model'] is not None:
-        eta_result_O = change_travel_time_to_eta_result(O, time, simul_configs)
-        eta_result_D = change_travel_time_to_eta_result(D, time, simul_configs)
+        # Extract distances already computed from routing results (in km)
+        distances_O = [r['distance'] / 1000 if r.get('distance') else 0.5 for r in routing_result_O]
+        distances_D = [r['distance'] / 1000 if r.get('distance') else 0.5 for r in routing_result_D]
+
+        eta_result_O = change_travel_time_to_eta_result(O, time, simul_configs, osrm_distances=distances_O)
+        eta_result_D = change_travel_time_to_eta_result(D, time, simul_configs, osrm_distances=distances_D)
 
         for idx in range(n_trips):
             # Adjust origin timestamps
@@ -332,24 +348,22 @@ def address_current_active_vehicle(current_active_vehicle, time, save_path, simu
 
 # Select dispatch method and match passengers with vehicles
 def select_dispatch_method(requested_passenger, empty_vehicle, simul_configs, time):
-    # Use optimization or in-order dispatch based on configuration
+    # Compute full cost matrix once (always use batch computation via Table API)
+    compute_configs = simul_configs.copy()
+    compute_configs['dispatch_mode'] = 'optimization'
+    cost_matrix = dispatch_cost_matrix(
+        requested_passenger,
+        empty_vehicle,
+        time,
+        compute_configs
+    )
+
     if simul_configs['dispatch_mode'] == 'optimization':
-        cost_matrix = dispatch_cost_matrix(
-            requested_passenger, 
-            empty_vehicle, 
-            time,
-            simul_configs
-        )
         dispatch_result = ortools_dispatch(requested_passenger, empty_vehicle, cost_matrix)
-        del cost_matrix
-        
     elif simul_configs['dispatch_mode'] == 'in_order':
-        dispatch_result = in_order_dispatch(
-            requested_passenger, 
-            empty_vehicle,
-            time,
-            simul_configs
-        )
+        dispatch_result = in_order_dispatch(requested_passenger, empty_vehicle, cost_matrix)
+
+    del cost_matrix
 
     # Extract matched vehicles and passengers
     dispatch_result_vehicle = empty_vehicle.iloc[dispatch_result['vehicle']][
