@@ -57,11 +57,11 @@ secrets.json
 # -----------------------------
 # 시뮬레이션 결과물 (실행 출력)
 # -----------------------------
-*.json
-!package.json
-!package-lock.json
 *.parquet
 *.xlsx
+cache/
+visualization/dashboard/assets/data/
+visualization/simulation/public/data/
 
 # -----------------------------
 # Node.js
