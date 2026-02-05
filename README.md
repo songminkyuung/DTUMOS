@@ -16,15 +16,18 @@ cd DTUMOS
 # 2. 패키지 설치
 pip install -e ".[all]"
 
-# 3. Mapbox 토큰 설정 (시각화용)
-echo "MAPBOX_TOKEN=pk.your_token_here" > .env
+# 3. 환경변수 설정
+cp .env.example .env   # .env 파일 생성 후 MAPBOX_TOKEN 등 입력
 
-# 4. 실행
+# 4. OSRM 서버 실행 (Docker 필요, 선택사항)
+docker compose -f docker/docker-compose.osrm.yml --env-file .env up -d
+
+# 5. 시뮬레이션 실행
 python main.py
 ```
 
-OSRM 라우팅 서버가 없어도 **public 서버로 자동 fallback**되어 실행됩니다.
-로컬 OSRM Docker를 세팅하면 10배 이상 빨라집니다 ([OSRM 설정](#osrm-routing-engine-optional) 참고).
+> OSRM Docker 없이도 실행 가능합니다 (public 서버로 자동 fallback, 단 느림).
+> 로컬 OSRM을 세팅하면 **10배 이상 빨라집니다** ([OSRM 설정](#osrm-routing-engine-optional) 참고).
 
 ---
 
@@ -89,7 +92,9 @@ cp .env.example .env  # 또는 직접 생성
 `.env` 파일:
 ```
 MAPBOX_TOKEN=pk.your_mapbox_token     # 시각화 지도용 (필수)
-OSRM_SERVER=http://localhost:5001     # 커스텀 OSRM 서버 (선택)
+OSRM_DATA_PATH=/path/to/osrm/data    # OSRM 데이터 경로 (선택, 기본: data/osrm)
+OSRM_ALGORITHM=mld                    # OSRM 알고리즘 (선택, mld 또는 ch)
+OSRM_SERVER=http://localhost:5001     # 커스텀 OSRM 서버 URL (선택)
 ANTHROPIC_API_KEY=sk-ant-...          # Agentic AI용 (선택)
 ```
 
@@ -209,27 +214,40 @@ docker run -t -v $(pwd):/data osrm/osrm-backend \
 완료 후 `data/osrm/` 폴더에 `south-korea-latest.osrm` 등 여러 파일이 생성됩니다 (~2.4GB).
 이 전처리는 최초 1회만 실행하면 됩니다.
 
-#### 3. OSRM 서버 실행
+#### 3. `.env`에 OSRM 경로 설정
+
+OSRM 데이터를 기본 경로(`data/osrm/`)가 아닌 다른 곳에 저장했다면 `.env`에 지정합니다:
 
 ```bash
-cd ../../docker  # 프로젝트 루트의 docker/ 디렉토리
-docker compose -f docker-compose.osrm.yml up -d
+# .env
+OSRM_DATA_PATH=/your/osrm/data/path    # OSRM 데이터 경로
+OSRM_ALGORITHM=mld                       # 전처리에 사용한 알고리즘 (mld 또는 ch)
+```
+
+> 기본 경로(`data/osrm/`)에 데이터가 있고 MLD로 전처리했다면 설정 불필요
+
+#### 4. OSRM 서버 실행
+
+프로젝트 루트에서 실행합니다:
+
+```bash
+docker compose -f docker/docker-compose.osrm.yml --env-file .env up -d
 ```
 
 기본 4개 인스턴스가 포트 5001~5004에서 실행됩니다. CPU 코어 수에 따라 `docker-compose.osrm.yml`에서 인스턴스 수를 조정할 수 있습니다.
 
-#### 4. 동작 확인
+#### 5. 동작 확인
 
 ```bash
 curl "http://localhost:5001/table/v1/driving/127.0,37.5;127.1,37.6"
-# {"code":"Ok", "durations":[[0,1395.7],[1468.8,0]], ...} 형태로 응답되면 정상
+# {"code":"Ok", "durations":[[0,1038.7],[1059.1,0]], ...} 형태로 응답되면 정상
 ```
 
-#### 5. 서버 관리
+#### 6. 서버 관리
 
 ```bash
-docker compose -f docker/docker-compose.osrm.yml up -d    # 시작
-docker compose -f docker/docker-compose.osrm.yml down      # 중지
+docker compose -f docker/docker-compose.osrm.yml --env-file .env up -d    # 시작
+docker compose -f docker/docker-compose.osrm.yml --env-file .env down      # 중지
 docker compose -f docker/docker-compose.osrm.yml logs -f    # 로그 확인
 ```
 

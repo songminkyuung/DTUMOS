@@ -1,5 +1,3 @@
-version: '3.8'
-
 # DTUMOS OSRM Multi-Instance Setup
 #
 # Usage:
@@ -8,13 +6,13 @@ version: '3.8'
 #   3. Check health: curl http://localhost:5001/health
 
 x-osrm-common: &osrm-common
-  image: osrm/osrm-backend:latest
+  image: ghcr.io/project-osrm/osrm-backend:v6.0.0
   restart: unless-stopped
   volumes:
-    - ../data/osrm:/data:ro
+    - ${OSRM_DATA_PATH:-../data/osrm}:/data:ro
   command: >
     osrm-routed
-    --algorithm mld
+    --algorithm ${OSRM_ALGORITHM:-mld}
     --max-table-size 10000
     --max-matching-size 1000
     /data/south-korea-latest.osrm
