@@ -1,10 +1,10 @@
 // Stats Loader for simulation_6
 (function() {
     const statsData = {
-        total_calls: 454,
-        failed_calls: 354,
-        failure_rate: 77.97,
-        vehicles_driven: 83
+        total_calls: 35,
+        failed_calls: 0,
+        failure_rate: 0.0,
+        vehicles_driven: 22
     };
     
     window.addEventListener('DOMContentLoaded', function() {
