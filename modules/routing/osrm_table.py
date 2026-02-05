@@ -33,20 +33,27 @@ except ImportError:
     TABLE_API_AVAILABLE = False
 
 
+def _default_table_servers() -> List[str]:
+    """감지된 OSRM 서버 또는 환경변수에서 기본 서버 목록 반환."""
+    env_server = os.environ.get('OSRM_SERVER')
+    if env_server:
+        return [env_server.rstrip('/')]
+    try:
+        from modules.routing.osrm_client import OSRM_BASE_URL
+        return [OSRM_BASE_URL]
+    except ImportError:
+        return ["http://localhost:5001"]
+
+
 @dataclass
 class OSRMTableConfig:
     """Configuration for OSRM Table API client."""
 
-    # Server URLs (multiple for load balancing)
-    servers: List[str] = field(default_factory=lambda: [
-        "http://localhost:5001",
-        "http://localhost:5002",
-        "http://localhost:5003",
-        "http://localhost:5004",
-    ])
+    # Server URLs (auto-detected from osrm_client or OSRM_SERVER env var)
+    servers: List[str] = field(default_factory=_default_table_servers)
 
-    # Fallback to single server if multi-instance not available
-    fallback_server: str = "http://localhost:5000"
+    # Fallback to public server if local not available
+    fallback_server: str = "http://router.project-osrm.org"
 
     # Concurrency settings
     max_concurrent: int = field(default_factory=lambda: os.cpu_count() * 2 or 16)

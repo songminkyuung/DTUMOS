@@ -1,3 +1,4 @@
+import os
 import numpy as np
 import itertools
 import asyncio
@@ -160,8 +161,11 @@ async def _osrm_routing_batch_async(coords_list: List, max_concurrent: int = 50)
     # Detect available servers
     available_servers = await _detect_available_servers()
     if not available_servers:
-        # Fallback to sync if no servers available
-        print("[OSRM] No async servers available, using sync fallback")
+        # Public OSRM은 rate limit 때문에 순차 요청으로 전환
+        if OSRM_MODE == "public":
+            print("[OSRM] Using public server (sequential requests, slower than local Docker)")
+        else:
+            print("[OSRM] No local servers found, using sync fallback")
         for idx, coords, _ in uncached:
             results[idx] = osrm_routing_machine(coords)
         return results
@@ -447,7 +451,20 @@ def _detect_osrm_server():
     """Check if local OSRM is running, try Docker, fallback to public."""
     global OSRM_MODE
 
-    # Try local Docker
+    # 1. OSRM_SERVER 환경변수 우선
+    env_server = os.environ.get('OSRM_SERVER')
+    if env_server:
+        base = env_server.rstrip('/')
+        try:
+            test_url = f"{base}/table/v1/driving/127.0,37.5;127.1,37.6"
+            r = requests.get(test_url, timeout=3)
+            if r.status_code == 200 and r.json().get("code") == "Ok":
+                OSRM_MODE = "local"
+                return f"{base}/route/v1/driving/"
+        except:
+            pass
+
+    # 2. Try local Docker
     try:
         from modules.routing.osrm_docker import ensure_osrm_running
         base_url = ensure_osrm_running(compose_file="docker/docker-compose.osrm.yml")
@@ -460,8 +477,7 @@ def _detect_osrm_server():
     except ImportError:
         pass
 
-    # Manual check for local using table API (OSRM doesn't have /health)
-    import requests
+    # 3. Manual check for local using table API (OSRM doesn't have /health)
     for url in ["http://127.0.0.1:5001", "http://127.0.0.1:5000", "http://localhost:5001", "http://localhost:5000"]:
         try:
             test_url = f"{url}/table/v1/driving/127.0,37.5;127.1,37.6"
@@ -472,11 +488,14 @@ def _detect_osrm_server():
         except:
             pass
 
-    # Fallback to public
+    # 4. Fallback to public
     OSRM_MODE = "public"
     return OSRM_PUBLIC_URL
 
 OSRM_URL = _detect_osrm_server()
+
+# Base URL without path - for Table API, cost_matrix 등에서 공유
+OSRM_BASE_URL = OSRM_URL.replace("/route/v1/driving/", "")
 
 
 def print_routing_mode(fast_routing: bool = False):

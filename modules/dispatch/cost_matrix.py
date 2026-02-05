@@ -30,11 +30,8 @@ def table_api_cost_matrix(sources: list, destinations: list) -> np.ndarray:
         raise RuntimeError("Table API not available. Install aiohttp: pip install aiohttp")
 
     async def _fetch():
-        config = OSRMTableConfig(
-            servers=["http://localhost:5001"],  # Single server fallback
-            max_concurrent=16,
-            chunk_sources=100,
-        )
+        # OSRMTableConfig defaults auto-detect server (local → public fallback)
+        config = OSRMTableConfig(max_concurrent=16, chunk_sources=100)
         async with OSRMTableClient(config) as client:
             result = await client.get_distance_matrix(sources, destinations)
             return result.distances / 1000.0  # Convert to km

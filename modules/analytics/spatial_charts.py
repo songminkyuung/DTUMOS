@@ -169,8 +169,7 @@ def figure_10(base_path, place_geometry, region_boundary, mapboxKey, simulation_
     total_failure_ps = pd.concat(total_failure_ps).reset_index(drop=True)
 
     # Calculate average failure counts by region
-    average_failure_ps = total_failure_ps.groupby(['SGG_NM']).count().reset_index()
-    average_failure_ps = average_failure_ps[['SGG_NM', 'geometry']].rename(columns={'geometry': 'Number Of Failure'})
+    average_failure_ps = total_failure_ps.groupby(['SGG_NM']).size().reset_index(name='Number Of Failure')
     average_failure_ps['Number Of Failure'] = round((average_failure_ps['Number Of Failure'] / 10))
     average_failure_ps = pd.merge(region_boundary, average_failure_ps, how='left', on='SGG_NM')
     average_failure_ps['Number Of Failure'] = average_failure_ps['Number Of Failure'].fillna(0)
