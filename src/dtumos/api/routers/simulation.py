@@ -2,18 +2,32 @@
 Simulation API Router.
 
 Endpoints:
-- POST /run: Run a new simulation
+- POST /run: Run a new simulation (sync)
+- POST /run-stream: Run a simulation with SSE progress streaming (direct, no LLM)
 - GET /list: List all simulations
 - GET /{id}: Get simulation details
 - GET /{id}/summary: Get simulation summary
 - POST /experiment: Run A/B experiment
 """
 
+import asyncio
+import logging
 import os
 import json
+from concurrent.futures import ThreadPoolExecutor
 from typing import Optional, List
+
 from fastapi import APIRouter, HTTPException, BackgroundTasks
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
+
+logger = logging.getLogger(__name__)
+
+# Thread pool for CPU-bound simulation work
+_stream_executor = ThreadPoolExecutor(max_workers=1)
+
+# Prevent concurrent simulations
+_stream_sim_lock = asyncio.Lock()
 
 router = APIRouter()
 
@@ -28,12 +42,117 @@ class SimulationRequest(BaseModel):
     fast_routing: bool = False
 
 
+class SimulationRunStreamRequest(BaseModel):
+    taxis: int = 100
+    time_start: int = 1080
+    time_end: int = 1440
+    random_seed: int = 42
+    dispatch_mode: str = "in_order"
+    matrix_mode: str = "street_distance"
+    add_board_time: float = 0.2
+    add_alight_time: float = 0.2
+    fast_routing: bool = False
+    viz_ratio: float = 1.0
+    fleet_schedule: Optional[dict] = None
+
+
 class ExperimentRequest(BaseModel):
     name: str = "experiment"
     algorithms: List[str]
     taxis: int = 100
     time_start: int = 1080
     time_end: int = 1440
+
+
+@router.post("/run-stream")
+async def run_simulation_stream(request: SimulationRunStreamRequest):
+    """Run a simulation with SSE progress streaming. No LLM involved."""
+
+    async def event_generator():
+        try:
+            from dtumos.core.simulation import (
+                build_simulation_configs,
+                load_simulation_data,
+                run_simulation_core,
+                postprocess_results,
+            )
+
+            yield f"event: progress\ndata: {json.dumps({'step': 'preparing', 'message': '데이터 준비 중...'})}\n\n"
+
+            configs = build_simulation_configs(
+                city="seongnam",
+                taxis=request.taxis,
+                time_start=request.time_start,
+                time_end=request.time_end,
+                dispatch_mode=request.dispatch_mode,
+                fast_routing=request.fast_routing,
+                matrix_mode=request.matrix_mode,
+                add_board_time=request.add_board_time,
+                add_alight_time=request.add_alight_time,
+                viz_ratio=request.viz_ratio,
+            )
+
+            progress_queue: asyncio.Queue = asyncio.Queue()
+            loop = asyncio.get_event_loop()
+
+            def progress_callback(current, total, time, waiting, failed):
+                loop.call_soon_threadsafe(
+                    progress_queue.put_nowait,
+                    {
+                        "step": "simulating",
+                        "progress": current,
+                        "total": total,
+                        "time_minute": time,
+                        "waiting_passengers": waiting,
+                        "failed_passengers": failed,
+                    },
+                )
+
+            def run_sync():
+                passengers, vehicles = load_simulation_data(
+                    configs,
+                    city="seongnam",
+                    taxis=request.taxis,
+                    time_start=request.time_start,
+                    time_end=request.time_end,
+                    seed=request.random_seed,
+                    fleet_schedule=request.fleet_schedule,
+                )
+                result = run_simulation_core(
+                    passengers, vehicles, configs,
+                    progress_callback=progress_callback,
+                )
+                summary = postprocess_results(result["save_path"], configs)
+                return summary
+
+            async with _stream_sim_lock:
+                task = loop.run_in_executor(_stream_executor, run_sync)
+
+                while not task.done():
+                    try:
+                        progress = await asyncio.wait_for(
+                            progress_queue.get(), timeout=0.5
+                        )
+                        yield f"event: progress\ndata: {json.dumps(progress)}\n\n"
+                    except asyncio.TimeoutError:
+                        continue
+
+                # Drain remaining progress events
+                while not progress_queue.empty():
+                    progress = progress_queue.get_nowait()
+                    yield f"event: progress\ndata: {json.dumps(progress)}\n\n"
+
+                summary = await asyncio.wrap_future(task)
+
+            sim_id = summary["simulation_id"]
+            yield f"event: sim_complete\ndata: {json.dumps({'simulation_id': sim_id, 'summary': summary})}\n\n"
+            yield f"event: done\ndata: \n\n"
+
+        except Exception as e:
+            logger.exception("run-stream error")
+            yield f"event: error\ndata: {json.dumps({'error': str(e)})}\n\n"
+
+    return StreamingResponse(event_generator(), media_type="text/event-stream")
 
 
 @router.post("/run")

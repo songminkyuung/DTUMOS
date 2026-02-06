@@ -1,23 +1,42 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
+import ContextPanel from './ContextPanel';
+import ParameterSidebar from './ParameterSidebar';
 import '../css/chat.css';
 
+const API_URL = process.env.REACT_APP_API_URL || 'http://localhost:8000';
+
 /**
- * Chat component for agentic AI interaction
- * Allows users to send natural language requests and receive responses
+ * Chat component for simulation execution + result interpretation via SSE streaming.
+ * Integrates ParameterSidebar for direct parameter control and ContextPanel for KPI.
  */
-const Chat = ({ onSimulationStart }) => {
+const Chat = ({ onSimulationComplete, availableSimulations: externalSims }) => {
   const [messages, setMessages] = useState([
     {
       role: 'assistant',
-      content: 'Hello! I can help you run simulations and optimize algorithms. Try:\n\n' +
-        '• "Run simulation with 200 taxis"\n' +
-        '• "Optimize dispatch for low wait time"\n' +
-        '• "Compare in_order vs ortools algorithms"',
+      content:
+        '안녕하세요! DTUMOS 시뮬레이션 에이전트입니다.\n\n' +
+        '시뮬레이션을 실행하거나 결과를 분석할 수 있습니다.\n\n' +
+        '예시:\n' +
+        '  "택시 200대로 18시~21시 시뮬레이션 돌려줘"\n' +
+        '  "100대 vs 200대 비교해줘"\n' +
+        '  "서비스율이 왜 낮은가요?"\n\n' +
+        '오른쪽 패널에서 설정을 직접 조정할 수도 있습니다.',
     },
   ]);
   const [input, setInput] = useState('');
-  const [isLoading, setIsLoading] = useState(false);
+  const [isStreaming, setIsStreaming] = useState(false);
+  const [isSimRunning, setIsSimRunning] = useState(false);
+  const [conversationId, setConversationId] = useState(null);
+  const [selectedSimIds, setSelectedSimIds] = useState([]);
+  const [availableSimulations, setAvailableSimulations] = useState([]);
+  const [simulationsLoading, setSimulationsLoading] = useState(false);
+  const [contextData, setContextData] = useState(null);
+  const [showPanel, setShowPanel] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [simulationHistory, setSimulationHistory] = useState([]);
+
   const messagesEndRef = useRef(null);
+  const abortControllerRef = useRef(null);
 
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -27,331 +46,681 @@ const Chat = ({ onSimulationStart }) => {
     scrollToBottom();
   }, [messages]);
 
+  useEffect(() => {
+    loadSimulations();
+  }, []);
+
+  // Load context data when selection changes
+  useEffect(() => {
+    if (selectedSimIds.length > 0) {
+      loadContextData(selectedSimIds);
+    } else {
+      setContextData(null);
+      setShowPanel(false);
+    }
+  }, [selectedSimIds]);
+
+  const loadSimulations = async () => {
+    setSimulationsLoading(true);
+    try {
+      const response = await fetch(`${API_URL}/api/agent/simulations`);
+      if (!response.ok) throw new Error('Failed');
+      const data = await response.json();
+      setAvailableSimulations(data.simulations || []);
+    } catch (error) {
+      console.warn('Could not load simulations:', error.message);
+      setAvailableSimulations([]);
+    } finally {
+      setSimulationsLoading(false);
+    }
+  };
+
+  const loadContextData = async (ids) => {
+    try {
+      const response = await fetch(
+        `${API_URL}/api/agent/context?simulation_ids=${ids.join(',')}`
+      );
+      if (!response.ok) throw new Error('Failed');
+      const data = await response.json();
+      setContextData(data.simulations || []);
+      setShowPanel(true);
+    } catch (error) {
+      console.warn('Could not load context data:', error.message);
+    }
+  };
+
+  const parseSSE = (text) => {
+    const events = [];
+    const lines = text.split('\n');
+    let currentEvent = null;
+    let currentData = null;
+
+    for (const line of lines) {
+      if (line.startsWith('event:')) {
+        currentEvent = line.slice(6).trim();
+      } else if (line.startsWith('data:')) {
+        currentData = line.slice(5);
+      } else if (line === '' && currentEvent !== null) {
+        events.push({ event: currentEvent, data: currentData || '' });
+        currentEvent = null;
+        currentData = null;
+      }
+    }
+    if (currentEvent !== null) {
+      events.push({ event: currentEvent, data: currentData || '' });
+    }
+    return events;
+  };
+
+  const streamChat = useCallback(
+    async (message, simIds) => {
+      setIsStreaming(true);
+      abortControllerRef.current = new AbortController();
+      setMessages((prev) => [...prev, { role: 'assistant', content: '', streaming: true }]);
+
+      try {
+        const body = {
+          message: message || '',
+          simulation_ids: simIds || selectedSimIds,
+          conversation_id: conversationId,
+        };
+
+        const response = await fetch(`${API_URL}/api/agent/chat`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+          signal: abortControllerRef.current.signal,
+        });
+
+        if (!response.ok) throw new Error(`API error: ${response.status}`);
+
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+
+          buffer += decoder.decode(value, { stream: true });
+          const events = parseSSE(buffer);
+          const lastIdx = buffer.lastIndexOf('\n\n');
+          if (lastIdx !== -1) buffer = buffer.slice(lastIdx + 2);
+
+          for (const evt of events) {
+            switch (evt.event) {
+              case 'metadata': {
+                const meta = JSON.parse(evt.data);
+                setConversationId(meta.conversation_id);
+                break;
+              }
+              case 'token':
+                setMessages((prev) => {
+                  const updated = [...prev];
+                  const last = updated[updated.length - 1];
+                  if (last?.role === 'assistant' && last.streaming) {
+                    updated[updated.length - 1] = { ...last, content: last.content + evt.data };
+                  }
+                  return updated;
+                });
+                break;
+              case 'progress': {
+                const progress = JSON.parse(evt.data);
+                const step = progress.step;
+                let progressMsg = progress.message || '';
+
+                if (step === 'simulating') {
+                  setIsSimRunning(true);
+                  progressMsg = `시뮬레이션 실행 중... ${progress.progress}/${progress.total}`;
+                } else if (step === 'analyzing' || step === 'comparing') {
+                  progressMsg = progress.message || '분석 중...';
+                }
+
+                if (progressMsg) {
+                  setMessages((prev) => {
+                    const updated = [...prev];
+                    // Find last progress message and update it, or insert before streaming
+                    const lastProgressIdx = updated.findLastIndex(
+                      (m) => m.role === 'progress'
+                    );
+                    const progressMessage = {
+                      role: 'progress',
+                      content: progressMsg,
+                      progress: step === 'simulating' ? progress.progress : null,
+                      total: step === 'simulating' ? progress.total : null,
+                    };
+
+                    if (lastProgressIdx >= 0) {
+                      updated[lastProgressIdx] = progressMessage;
+                    } else {
+                      // Insert before the streaming assistant message
+                      const streamIdx = updated.findLastIndex((m) => m.streaming);
+                      if (streamIdx >= 0) {
+                        updated.splice(streamIdx, 0, progressMessage);
+                      } else {
+                        updated.push(progressMessage);
+                      }
+                    }
+                    return updated;
+                  });
+                }
+                break;
+              }
+              case 'sim_complete': {
+                setIsSimRunning(false);
+                const completeData = JSON.parse(evt.data);
+                const simId = completeData.simulation_id;
+                const summary = completeData.summary;
+
+                // Add to history
+                setSimulationHistory((prev) => [
+                  {
+                    id: simId,
+                    params: summary?.parameters,
+                    summary: summary,
+                  },
+                  ...prev,
+                ]);
+
+                // Refresh simulation list
+                loadSimulations();
+
+                // Notify parent
+                if (onSimulationComplete) {
+                  onSimulationComplete(completeData);
+                }
+
+                // Replace progress message with complete message
+                setMessages((prev) => {
+                  const updated = prev.filter((m) => m.role !== 'progress');
+                  updated.push({
+                    role: 'sim-complete',
+                    content: `${simId} 완료 (${summary?.results?.success_rate || ''} 서비스율)`,
+                  });
+                  return updated;
+                });
+                break;
+              }
+              case 'done':
+                setMessages((prev) => {
+                  const updated = [...prev];
+                  const last = updated[updated.length - 1];
+                  if (last?.streaming) {
+                    updated[updated.length - 1] = { ...last, streaming: false };
+                  }
+                  return updated;
+                });
+                break;
+              case 'error': {
+                const err = JSON.parse(evt.data);
+                setIsSimRunning(false);
+                setMessages((prev) => {
+                  const updated = [...prev];
+                  const last = updated[updated.length - 1];
+                  if (last?.streaming) {
+                    updated[updated.length - 1] = {
+                      ...last,
+                      content: err.error || '오류가 발생했습니다.',
+                      streaming: false,
+                      isError: true,
+                    };
+                  }
+                  return updated;
+                });
+                break;
+              }
+              default:
+                break;
+            }
+          }
+        }
+      } catch (error) {
+        setIsSimRunning(false);
+        if (error.name === 'AbortError') {
+          setMessages((prev) => {
+            const updated = [...prev];
+            const last = updated[updated.length - 1];
+            if (last?.streaming) {
+              updated[updated.length - 1] = {
+                ...last,
+                content: last.content + '\n\n(중단됨)',
+                streaming: false,
+              };
+            }
+            return updated;
+          });
+        } else {
+          setMessages((prev) => {
+            const updated = [...prev];
+            const last = updated[updated.length - 1];
+            if (last?.streaming) {
+              updated[updated.length - 1] = {
+                ...last,
+                content:
+                  'API 서버에 연결할 수 없습니다.\n\n' +
+                  '백엔드 서버를 시작해주세요:\n' +
+                  'GOOGLE_API_KEY=... dtumos-api',
+                streaming: false,
+                isError: true,
+              };
+            }
+            return updated;
+          });
+        }
+      } finally {
+        setIsStreaming(false);
+        abortControllerRef.current = null;
+      }
+    },
+    [conversationId, selectedSimIds, onSimulationComplete]
+  );
+
+  const handleAddSimulation = useCallback(
+    (e) => {
+      const id = e.target.value;
+      if (!id || selectedSimIds.includes(id)) {
+        e.target.value = '';
+        return;
+      }
+
+      const newIds = [...selectedSimIds, id];
+      setSelectedSimIds(newIds);
+      setConversationId(null);
+
+      const name = id.split('/').pop();
+      const count = newIds.length;
+      setMessages((prev) => [
+        ...prev,
+        {
+          role: 'system',
+          content:
+            count === 1
+              ? `"${name}" 결과를 분석합니다...`
+              : `"${name}" 추가 (총 ${count}개 선택). 비교 분석합니다...`,
+        },
+      ]);
+
+      streamChat('', newIds);
+      e.target.value = '';
+    },
+    [selectedSimIds, streamChat]
+  );
+
+  const handleRemoveSimulation = useCallback(
+    (idToRemove) => {
+      const newIds = selectedSimIds.filter((id) => id !== idToRemove);
+      setSelectedSimIds(newIds);
+      setConversationId(null);
+
+      if (newIds.length === 0) {
+        setContextData(null);
+        setShowPanel(false);
+      } else {
+        const name = idToRemove.split('/').pop();
+        setMessages((prev) => [
+          ...prev,
+          { role: 'system', content: `"${name}" 제거됨. ${newIds.length}개 시뮬레이션 분석 중...` },
+        ]);
+        streamChat('', newIds);
+      }
+    },
+    [selectedSimIds, streamChat]
+  );
+
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!input.trim() || isLoading) return;
+    if (!input.trim() || isStreaming) return;
 
     const userMessage = input.trim();
     setInput('');
-    setMessages(prev => [...prev, { role: 'user', content: userMessage }]);
-    setIsLoading(true);
-
-    try {
-      const response = await processRequest(userMessage);
-      setMessages(prev => [...prev, { role: 'assistant', content: response }]);
-    } catch (error) {
-      setMessages(prev => [...prev, {
-        role: 'assistant',
-        content: `Error: ${error.message}`,
-        isError: true,
-      }]);
-    } finally {
-      setIsLoading(false);
-    }
+    setMessages((prev) => [...prev, { role: 'user', content: userMessage }]);
+    await streamChat(userMessage);
   };
 
-  const processRequest = async (request) => {
-    const requestLower = request.toLowerCase();
-
-    // Parse intent
-    if (requestLower.includes('simulate') || requestLower.includes('run')) {
-      return await runSimulation(request);
-    } else if (requestLower.includes('optimize') || requestLower.includes('generate')) {
-      return await runOptimization(request);
-    } else if (requestLower.includes('compare')) {
-      return await runComparison(request);
-    } else if (requestLower.includes('list') && requestLower.includes('algorithm')) {
-      return await listAlgorithms();
-    } else {
-      return processNaturalLanguage(request);
-    }
+  const handleStop = () => {
+    if (abortControllerRef.current) abortControllerRef.current.abort();
   };
 
-  const runSimulation = async (request) => {
-    // Extract parameters from request
-    const taxis = extractNumber(request, ['taxi', 'vehicle', 'car']) || 100;
-    const dispatch = request.includes('ortools') ? 'ortools' : 'in_order';
+  // Run simulation directly from sidebar (no LLM)
+  const handleSidebarRun = useCallback(
+    async (params) => {
+      const timeStartStr = `${Math.floor(params.time_start / 60)}시`;
+      const timeEndStr = `${Math.floor(params.time_end / 60)}시`;
+      const msg = `Direct Run: 택시 ${params.taxis}대, ${timeStartStr}~${timeEndStr}, ${params.dispatch_mode} 모드`;
 
-    const apiUrl = process.env.REACT_APP_API_URL || 'http://localhost:8000';
+      setMessages((prev) => [...prev, { role: 'system', content: msg }]);
+      setIsStreaming(true);
+      setMessages((prev) => [...prev, { role: 'assistant', content: '', streaming: true }]);
 
-    try {
-      const response = await fetch(`${apiUrl}/api/simulation/run`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          taxis,
-          dispatch_mode: dispatch,
-          fast_routing: true,
-        }),
-      });
+      abortControllerRef.current = new AbortController();
 
-      if (!response.ok) throw new Error('Simulation failed');
-      const result = await response.json();
-
-      if (onSimulationStart) {
-        onSimulationStart(result.simulation_id);
-      }
-
-      return formatSimulationResult(result);
-    } catch (error) {
-      // Fallback to mock response if API unavailable
-      return `Simulation started with ${taxis} taxis using ${dispatch} dispatch.\n\n` +
-        `(Note: API not available. Connect to backend for real results.)`;
-    }
-  };
-
-  const runOptimization = async (request) => {
-    const objective = extractObjective(request);
-    const constraints = extractConstraints(request);
-
-    const apiUrl = process.env.REACT_APP_API_URL || 'http://localhost:8000';
-
-    try {
-      const response = await fetch(`${apiUrl}/api/agent/optimize`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          objective,
-          constraints,
-          max_iterations: 3,
-        }),
-      });
-
-      if (!response.ok) throw new Error('Optimization failed');
-      const result = await response.json();
-
-      return formatOptimizationResult(result);
-    } catch (error) {
-      return `Starting optimization for: "${objective}"\n\n` +
-        `Constraints: ${constraints.join(', ') || 'None'}\n\n` +
-        `(API not available. Install dtumos[agentic] and start the API server.)`;
-    }
-  };
-
-  const runComparison = async (request) => {
-    // Extract algorithms to compare
-    const algorithms = ['in_order', 'ortools'];
-
-    const apiUrl = process.env.REACT_APP_API_URL || 'http://localhost:8000';
-
-    try {
-      const response = await fetch(`${apiUrl}/api/simulation/experiment`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name: 'comparison',
-          algorithms,
-          taxis: 100,
-        }),
-      });
-
-      if (!response.ok) throw new Error('Experiment failed');
-      const result = await response.json();
-
-      return formatExperimentResult(result);
-    } catch (error) {
-      return `Comparing algorithms: ${algorithms.join(' vs ')}\n\n` +
-        `(API not available for real comparison.)`;
-    }
-  };
-
-  const listAlgorithms = async () => {
-    const apiUrl = process.env.REACT_APP_API_URL || 'http://localhost:8000';
-
-    try {
-      const response = await fetch(`${apiUrl}/api/algorithm/list`);
-      if (!response.ok) throw new Error('Failed to list algorithms');
-      const result = await response.json();
-
-      let output = 'Available Algorithms:\n\n';
-      output += 'Built-in:\n';
-      Object.entries(result.builtin || {}).forEach(([type, algos]) => {
-        if (algos.length > 0) {
-          output += `  ${type}: ${algos.join(', ')}\n`;
-        }
-      });
-
-      if (result.registered && Object.values(result.registered).some(v => v.length > 0)) {
-        output += '\nRegistered:\n';
-        Object.entries(result.registered).forEach(([type, algos]) => {
-          if (algos.length > 0) {
-            output += `  ${type}: ${algos.join(', ')}\n`;
-          }
+      try {
+        const response = await fetch(`${API_URL}/api/simulation/run-stream`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(params),
+          signal: abortControllerRef.current.signal,
         });
-      }
 
-      return output;
-    } catch (error) {
-      return 'Built-in Algorithms:\n' +
-        '  dispatch: in_order, ortools\n\n' +
-        '(Connect API for custom algorithms)';
-    }
-  };
+        if (!response.ok) throw new Error(`API error: ${response.status}`);
 
-  const processNaturalLanguage = async (request) => {
-    const apiUrl = process.env.REACT_APP_API_URL || 'http://localhost:8000';
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
 
-    try {
-      const response = await fetch(`${apiUrl}/api/agent/natural`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ request }),
-      });
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
 
-      if (!response.ok) throw new Error('Failed to process request');
-      const result = await response.json();
+          buffer += decoder.decode(value, { stream: true });
+          const events = parseSSE(buffer);
+          const lastIdx = buffer.lastIndexOf('\n\n');
+          if (lastIdx !== -1) buffer = buffer.slice(lastIdx + 2);
 
-      return `Understood your request:\n\n` +
-        `Objective: ${result.objective}\n` +
-        `Type: ${result.algorithm_type}\n` +
-        `Approach: ${result.approach}\n\n` +
-        `Would you like me to run this optimization?`;
-    } catch (error) {
-      return "I can help with:\n\n" +
-        "• 'Run simulation with N taxis'\n" +
-        "• 'Optimize [objective]'\n" +
-        "• 'Compare algorithms'\n" +
-        "• 'List algorithms'\n\n" +
-        "What would you like to do?";
-    }
-  };
+          for (const evt of events) {
+            switch (evt.event) {
+              case 'progress': {
+                const progress = JSON.parse(evt.data);
+                const step = progress.step;
+                let progressMsg = progress.message || '';
 
-  // Helper functions
-  const extractNumber = (text, keywords) => {
-    for (const keyword of keywords) {
-      const match = text.match(new RegExp(`(\\d+)\\s*${keyword}`, 'i'));
-      if (match) return parseInt(match[1]);
-    }
-    const numberMatch = text.match(/\d+/);
-    return numberMatch ? parseInt(numberMatch[0]) : null;
-  };
+                if (step === 'simulating') {
+                  setIsSimRunning(true);
+                  progressMsg = `시뮬레이션 실행 중... ${progress.progress}/${progress.total}`;
+                } else if (step === 'preparing') {
+                  progressMsg = progress.message || '데이터 준비 중...';
+                }
 
-  const extractObjective = (text) => {
-    const objectivePatterns = [
-      /optimize\s+(.+?)(?:\s+with|\s+constraint|$)/i,
-      /minimize\s+(.+?)(?:\s+with|\s+while|$)/i,
-      /maximize\s+(.+?)(?:\s+with|\s+while|$)/i,
-    ];
+                if (progressMsg) {
+                  setMessages((prev) => {
+                    const updated = [...prev];
+                    const lastProgressIdx = updated.findLastIndex((m) => m.role === 'progress');
+                    const progressMessage = {
+                      role: 'progress',
+                      content: progressMsg,
+                      progress: step === 'simulating' ? progress.progress : null,
+                      total: step === 'simulating' ? progress.total : null,
+                    };
 
-    for (const pattern of objectivePatterns) {
-      const match = text.match(pattern);
-      if (match) return match[1].trim();
-    }
-    return 'minimize wait time';
-  };
+                    if (lastProgressIdx >= 0) {
+                      updated[lastProgressIdx] = progressMessage;
+                    } else {
+                      const streamIdx = updated.findLastIndex((m) => m.streaming);
+                      if (streamIdx >= 0) {
+                        updated.splice(streamIdx, 0, progressMessage);
+                      } else {
+                        updated.push(progressMessage);
+                      }
+                    }
+                    return updated;
+                  });
+                }
+                break;
+              }
+              case 'sim_complete': {
+                setIsSimRunning(false);
+                const completeData = JSON.parse(evt.data);
+                const simId = completeData.simulation_id;
+                const summary = completeData.summary;
 
-  const extractConstraints = (text) => {
-    const constraints = [];
-    if (text.includes('utilization')) constraints.push('maintain utilization');
-    if (text.includes('pickup') || text.includes('wait')) {
-      const match = text.match(/(\d+)\s*(?:min|minute)/);
-      if (match) constraints.push(`max pickup time ${match[1]} min`);
-    }
-    return constraints;
-  };
+                setSimulationHistory((prev) => [
+                  { id: simId, params: summary?.parameters, summary },
+                  ...prev,
+                ]);
 
-  const formatSimulationResult = (result) => {
-    return `Simulation completed!\n\n` +
-      `ID: ${result.simulation_id}\n` +
-      `Status: ${result.status}\n\n` +
-      `Results:\n` +
-      `  Total passengers: ${result.results?.total_passengers || 'N/A'}\n` +
-      `  Served: ${result.results?.served_passengers || 'N/A'}\n` +
-      `  Failed: ${result.results?.failed_passengers || 0}\n` +
-      `  Success rate: ${result.results?.success_rate || 'N/A'}`;
-  };
+                loadSimulations();
 
-  const formatOptimizationResult = (result) => {
-    let output = `Optimization ${result.status}!\n\n`;
-    output += `Iterations: ${result.iterations}\n`;
-    if (result.algorithm_name) output += `Algorithm: ${result.algorithm_name}\n`;
+                if (onSimulationComplete) {
+                  onSimulationComplete(completeData);
+                }
 
-    if (result.best_metrics && Object.keys(result.best_metrics).length > 0) {
-      output += '\nMetrics:\n';
-      Object.entries(result.best_metrics).forEach(([key, value]) => {
-        if (typeof value === 'number') {
-          output += `  ${key}: ${value.toFixed(2)}\n`;
+                // Auto-select the new simulation for context panel
+                const fullSimId = `scenario_base/${simId}`;
+                setSelectedSimIds((prev) =>
+                  prev.includes(fullSimId) ? prev : [...prev, fullSimId]
+                );
+
+                // Build result text without LLM
+                const resultText =
+                  `시뮬레이션 완료: ${simId}\n\n` +
+                  `- 총 승객: ${summary?.results?.total_passengers || 'N/A'}명\n` +
+                  `- 서비스 성공: ${summary?.results?.served_passengers || 'N/A'}명\n` +
+                  `- 서비스 실패: ${summary?.results?.failed_passengers || 'N/A'}명\n` +
+                  `- 서비스율: ${summary?.results?.success_rate || 'N/A'}\n\n` +
+                  `결과 분석이 필요하면 질문해주세요.`;
+
+                setMessages((prev) => {
+                  const updated = prev.filter((m) => m.role !== 'progress');
+                  // Update the streaming assistant message with result text
+                  const lastIdx = updated.length - 1;
+                  if (lastIdx >= 0 && updated[lastIdx].streaming) {
+                    updated[lastIdx] = {
+                      ...updated[lastIdx],
+                      content: resultText,
+                      streaming: false,
+                    };
+                  }
+                  return updated;
+                });
+                break;
+              }
+              case 'error': {
+                const err = JSON.parse(evt.data);
+                setIsSimRunning(false);
+                setMessages((prev) => {
+                  const updated = [...prev];
+                  const last = updated[updated.length - 1];
+                  if (last?.streaming) {
+                    updated[updated.length - 1] = {
+                      ...last,
+                      content: err.error || '오류가 발생했습니다.',
+                      streaming: false,
+                      isError: true,
+                    };
+                  }
+                  return updated;
+                });
+                break;
+              }
+              case 'done':
+                // Already handled in sim_complete
+                break;
+              default:
+                break;
+            }
+          }
         }
-      });
-    }
+      } catch (error) {
+        setIsSimRunning(false);
+        if (error.name === 'AbortError') {
+          setMessages((prev) => {
+            const updated = [...prev];
+            const last = updated[updated.length - 1];
+            if (last?.streaming) {
+              updated[updated.length - 1] = {
+                ...last,
+                content: last.content + '\n\n(중단됨)',
+                streaming: false,
+              };
+            }
+            return updated;
+          });
+        } else {
+          setMessages((prev) => {
+            const updated = [...prev];
+            const last = updated[updated.length - 1];
+            if (last?.streaming) {
+              updated[updated.length - 1] = {
+                ...last,
+                content:
+                  'API 서버에 연결할 수 없습니다.\n\n' +
+                  '백엔드 서버를 시작해주세요:\n' +
+                  'GOOGLE_API_KEY=... dtumos-api',
+                streaming: false,
+                isError: true,
+              };
+            }
+            return updated;
+          });
+        }
+      } finally {
+        setIsStreaming(false);
+        abortControllerRef.current = null;
+      }
+    },
+    [onSimulationComplete]
+  );
 
-    if (result.insights && result.insights.length > 0) {
-      output += '\nInsights:\n';
-      result.insights.slice(0, 3).forEach(insight => {
-        output += `  • ${insight}\n`;
-      });
-    }
-
-    return output;
-  };
-
-  const formatExperimentResult = (result) => {
-    let output = `Experiment: ${result.experiment_name}\n\n`;
-
-    if (result.results) {
-      output += 'Results:\n';
-      Object.entries(result.results).forEach(([algo, data]) => {
-        output += `  ${algo}: ${data.success_rate || 'N/A'}\n`;
-      });
-    }
-
-    if (result.comparison) {
-      output += `\nWinner: ${result.comparison.winner}\n`;
-      output += `Reason: ${result.comparison.reason}`;
-    }
-
-    return output;
-  };
+  // Filter out already-selected simulations from dropdown
+  const unselectedSims = availableSimulations.filter(
+    (sim) => !selectedSimIds.includes(sim.id)
+  );
 
   return (
-    <div className="chat-container">
-      <div className="chat-header">
-        <h2>DTUMOS Agent</h2>
-        <span className="status-indicator">
-          {isLoading ? 'Processing...' : 'Ready'}
-        </span>
-      </div>
-
-      <div className="chat-messages">
-        {messages.map((msg, idx) => (
-          <div
-            key={idx}
-            className={`message ${msg.role} ${msg.isError ? 'error' : ''}`}
-          >
-            <div className="message-content">
-              {msg.content.split('\n').map((line, i) => (
-                <React.Fragment key={i}>
-                  {line}
-                  {i < msg.content.split('\n').length - 1 && <br />}
-                </React.Fragment>
+    <div className="chat-layout">
+      {/* Main chat area */}
+      <div className={`chat-container ${showPanel ? 'with-panel' : ''}`}>
+        <div className="chat-header">
+          <h2>DTUMOS Agent</h2>
+          <div className="simulation-selector">
+            <div className="selected-tags">
+              {selectedSimIds.map((id) => (
+                <span key={id} className="sim-tag">
+                  {id.split('/').pop()}
+                  <button
+                    className="tag-remove"
+                    onClick={() => handleRemoveSimulation(id)}
+                    disabled={isStreaming}
+                  >
+                    &times;
+                  </button>
+                </span>
               ))}
             </div>
+            <select
+              onChange={handleAddSimulation}
+              disabled={isStreaming || simulationsLoading}
+              defaultValue=""
+            >
+              <option value="">
+                {simulationsLoading
+                  ? '로딩 중...'
+                  : unselectedSims.length === 0
+                  ? selectedSimIds.length > 0
+                    ? '전체 선택됨'
+                    : '시뮬레이션 없음'
+                  : '+ 시뮬레이션 추가'}
+              </option>
+              {unselectedSims.map((sim) => (
+                <option key={sim.id} value={sim.id}>
+                  {sim.name} ({sim.scenario})
+                </option>
+              ))}
+            </select>
           </div>
-        ))}
-        {isLoading && (
-          <div className="message assistant loading">
-            <div className="typing-indicator">
-              <span></span>
-              <span></span>
-              <span></span>
-            </div>
-          </div>
-        )}
-        <div ref={messagesEndRef} />
+        </div>
+
+        <div className="chat-messages">
+          {messages.map((msg, idx) => {
+            // Progress message
+            if (msg.role === 'progress') {
+              return (
+                <div key={idx} className="message progress">
+                  <div className="progress-spinner" />
+                  <span>{msg.content}</span>
+                  {msg.progress != null && msg.total != null && (
+                    <div className="progress-bar">
+                      <div
+                        className="progress-fill"
+                        style={{ width: `${(msg.progress / msg.total) * 100}%` }}
+                      />
+                    </div>
+                  )}
+                </div>
+              );
+            }
+
+            // Simulation complete message
+            if (msg.role === 'sim-complete') {
+              return (
+                <div key={idx} className="message sim-complete">
+                  {msg.content}
+                </div>
+              );
+            }
+
+            // Standard messages
+            return (
+              <div
+                key={idx}
+                className={`message ${msg.role} ${msg.isError ? 'error' : ''} ${
+                  msg.streaming ? 'streaming' : ''
+                }`}
+              >
+                <div className="message-content">
+                  {msg.content.split('\n').map((line, i) => (
+                    <React.Fragment key={i}>
+                      {line}
+                      {i < msg.content.split('\n').length - 1 && <br />}
+                    </React.Fragment>
+                  ))}
+                </div>
+              </div>
+            );
+          })}
+          <div ref={messagesEndRef} />
+        </div>
+
+        <form className="chat-input" onSubmit={handleSubmit}>
+          <input
+            type="text"
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            placeholder={
+              isSimRunning
+                ? '시뮬레이션 실행 중...'
+                : '시뮬레이션 실행 또는 결과 분석 질문...'
+            }
+            disabled={isStreaming}
+          />
+          {isStreaming ? (
+            <button type="button" className="stop-button" onClick={handleStop}>
+              중지
+            </button>
+          ) : (
+            <button type="submit" disabled={!input.trim()}>
+              전송
+            </button>
+          )}
+        </form>
       </div>
 
-      <form className="chat-input" onSubmit={handleSubmit}>
-        <input
-          type="text"
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          placeholder="Type a request... (e.g., 'Run simulation with 200 taxis')"
-          disabled={isLoading}
+      {/* Context panel (collapsible) */}
+      {showPanel && contextData && (
+        <ContextPanel
+          data={contextData}
+          onClose={() => setShowPanel(false)}
         />
-        <button type="submit" disabled={isLoading || !input.trim()}>
-          Send
+      )}
+
+      {/* Panel toggle when hidden */}
+      {!showPanel && selectedSimIds.length > 0 && contextData && (
+        <button
+          className="panel-toggle-btn"
+          onClick={() => setShowPanel(true)}
+        >
+          KPI
         </button>
-      </form>
+      )}
+
+      {/* Settings Sidebar (right side) */}
+      <ParameterSidebar
+        collapsed={sidebarCollapsed}
+        onToggle={() => setSidebarCollapsed(!sidebarCollapsed)}
+        onRun={handleSidebarRun}
+        isRunning={isStreaming || isSimRunning}
+        simulationHistory={simulationHistory}
+      />
     </div>
   );
 };
