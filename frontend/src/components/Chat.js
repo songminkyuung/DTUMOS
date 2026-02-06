@@ -581,7 +581,7 @@ const Chat = ({ onSimulationComplete, availableSimulations: externalSims }) => {
       {/* Main chat area */}
       <div className={`chat-container ${showPanel ? 'with-panel' : ''}`}>
         <div className="chat-header">
-          <h2>DTUMOS Agent</h2>
+          <h2>Agentic DTUMOS</h2>
           <div className="simulation-selector">
             <div className="selected-tags">
               {selectedSimIds.map((id) => (

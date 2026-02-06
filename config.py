@@ -107,7 +107,7 @@ def _sync_env_file():
     docker_env_path = Path(__file__).parent / 'docker' / '.env'
 
     env_content = f"""# Auto-generated from config.py
-# 직접 수정하지 마세요. config.py를 수정하세요.
+# Do not edit directly. Modify config.py instead.
 
 MAPBOX_TOKEN={MAPBOX_TOKEN}
 MAPBOX_STYLE={MAPBOX_STYLE}
@@ -118,11 +118,11 @@ OSRM_ALGORITHM=mld
 """
 
     # 루트 .env 파일 업데이트
-    env_path.write_text(env_content)
+    env_path.write_text(env_content, encoding='utf-8')
 
     # docker/.env 파일도 동기화
     docker_env_path.parent.mkdir(exist_ok=True)
-    docker_env_path.write_text(env_content)
+    docker_env_path.write_text(env_content, encoding='utf-8')
 
 
 # 모듈 로드 시 자동 동기화 (MAPBOX_TOKEN이 설정된 경우에만)

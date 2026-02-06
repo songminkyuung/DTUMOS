@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "dtumos": {
+      "command": "dtumos-mcp",
+      "args": [],
+      "env": {
+        "MAPBOX_TOKEN": "your_mapbox_token_here"
+      },
+      "cwd": "F:\\research\\DTUMOS_v2"
+    }
+  }
+}
