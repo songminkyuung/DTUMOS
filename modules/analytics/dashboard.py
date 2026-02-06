@@ -99,7 +99,7 @@ def generate_simulation_result_json(passengers, trip, records, time_range=[0, 14
 # Sync simulation results to npm visualization
 def sync_to_npm(simul_configs):
     source_dir = simul_configs['save_path']
-    target_dir = './visualization/simulation/public/data'
+    target_dir = './frontend/public/data'
 
     files_to_copy = [
         'passenger_marker.json',
@@ -154,7 +154,7 @@ def serve_visualization(port=3000, open_browser=True):
 
     # Serve from React public directory
     web_dir = os.path.join(os.path.dirname(__file__), '..', '..',
-                          'visualization', 'simulation', 'public')
+                          'frontend', 'public')
     web_dir = os.path.abspath(web_dir)
 
     if not os.path.exists(web_dir):
@@ -204,7 +204,7 @@ def launch_visualization(mode='dev', open_browser=True):
     import webbrowser
 
     viz_dir = os.path.join(os.path.dirname(__file__), '..', '..',
-                          'visualization', 'simulation')
+                          'frontend')
     viz_dir = os.path.abspath(viz_dir)
 
     if mode == 'dev':

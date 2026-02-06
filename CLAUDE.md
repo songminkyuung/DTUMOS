@@ -38,7 +38,7 @@ DTUMOS_v2/
 │   ├── agentic/             - LangGraph 에이전트
 │   └── api/                 - FastAPI REST API
 │
-├── visualization/           ← React 시각화 앱
+├── frontend/                ← React 웹 앱 (시각화 + 에이전트)
 ├── docs/                    ← mdBook 문서
 ├── data/                    ← 입력 데이터
 └── docker/                  ← Docker 설정
@@ -116,7 +116,7 @@ curl http://localhost:5001/health
 
 ### Mapbox (시각화)
 - `MAPBOX_TOKEN` 환경변수 필요
-- `visualization/simulation/public/data/sim_config.json`에서 설정
+- `frontend/public/data/sim_config.json`에서 설정
 
 ---
 
@@ -240,7 +240,7 @@ src/dtumos/
 │  │   :8000     │  │   :5001     │  │   :6379     │  │
 │  └─────────────┘  └─────────────┘  └─────────────┘  │
 │  ┌─────────────┐  ┌─────────────┐                   │
-│  │ Visualization│  │   Celery   │                   │
+│  │  Frontend   │  │   Celery   │                   │
 │  │   (React)   │  │  (Worker)   │                   │
 │  │   :3000     │  │             │                   │
 │  └─────────────┘  └─────────────┘                   │
@@ -254,7 +254,7 @@ src/dtumos/
 | `dtumos` | 자체 빌드 | API, MCP, CLI, Agent |
 | `osrm` | `osrm/osrm-backend` | 라우팅 엔진 |
 | `redis` | `redis:alpine` | 캐시, Celery 브로커 |
-| `viz` | 자체 빌드 (React) | 시각화 대시보드 |
+| `frontend` | 자체 빌드 (React) | 웹 앱 (시각화 + 에이전트) |
 | `worker` | 자체 빌드 | 배치 작업 (Celery) |
 
 ### 배포 요구사항
@@ -291,7 +291,7 @@ curl http://localhost:8000/health
 ```
 docker/
 ├── Dockerfile              # DTUMOS 메인 이미지
-├── Dockerfile.viz          # React 시각화 이미지
+├── Dockerfile.frontend     # React 웹 앱 이미지
 ├── docker-compose.yml      # 전체 스택
 ├── docker-compose.osrm.yml # OSRM 단독
 └── docker-compose.dev.yml  # 개발용 (볼륨 마운트)

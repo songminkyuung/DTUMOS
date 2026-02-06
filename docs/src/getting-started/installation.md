@@ -139,7 +139,7 @@ See [OSRM Setup](../advanced/osrm.md) for detailed configuration.
 The visualization uses React and requires Node.js for development mode.
 
 ```bash
-cd visualization/simulation
+cd frontend
 npm install
 ```
 
@@ -199,7 +199,7 @@ python --version
 
 ### Visualization not loading
 
-1. Check if data files exist in `visualization/simulation/public/data/`
+1. Check if data files exist in `frontend/public/data/`
 2. Try `dtumos viz --mode serve` instead of dev mode
 3. Check browser console for errors
 

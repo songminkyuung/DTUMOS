@@ -96,7 +96,7 @@ At the top of the dashboard:
 
 ## Data Files
 
-The visualization reads data from `visualization/simulation/public/data/`:
+The visualization reads data from `frontend/public/data/`:
 
 | File | Content |
 |------|---------|
@@ -173,7 +173,7 @@ const TRIP_COLOR_PALETTE = {
 
 1. **Check data files exist:**
    ```bash
-   ls visualization/simulation/public/data/
+   ls frontend/public/data/
    ```
 
 2. **Try serve mode:**

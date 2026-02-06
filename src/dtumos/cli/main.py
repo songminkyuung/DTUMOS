@@ -234,7 +234,7 @@ def run(region, city, taxis, time, dispatch, matrix, date, scenario, fast_routin
             launch_visualization(mode=viz_mode, open_browser=True)
         except Exception as e:
             click.echo(f"[ERROR] Visualization launch failed: {e}")
-            click.echo("[TIP] Run manually: cd visualization/simulation && npm start")
+            click.echo("[TIP] Run manually: cd frontend && npm start")
 
 
 @main.command()

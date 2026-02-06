@@ -68,10 +68,10 @@ services:
     profiles:
       - osrm
 
-  # React visualization (optional)
-  visualization:
+  # React frontend (optional)
+  frontend:
     build:
-      context: ./visualization/simulation
+      context: ./frontend
       dockerfile: Dockerfile
     ports:
       - "3000:3000"
@@ -83,7 +83,7 @@ services:
       - dtumos-network
     restart: unless-stopped
     profiles:
-      - visualization
+      - frontend
 
 networks:
   dtumos-network:

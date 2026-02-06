@@ -75,7 +75,7 @@ Major refactoring release with performance optimizations, new package structure,
 
 - Package import path changed: `from dtumos import ...` (was `from modules import ...`)
 - Configuration now uses Pydantic models instead of plain dictionaries
-- Visualization moved from `visualization/trip/` and `visualization/dashboard/` to unified `visualization/simulation/`
+- Visualization moved from `visualization/trip/` and `visualization/dashboard/` to unified `frontend/`
 - Output directory structure changed for result files
 
 ### Migration Guide
@@ -175,7 +175,7 @@ Initial public release.
 
 3. **Update visualization:**
    ```bash
-   cd visualization/simulation
+   cd frontend
    npm install
    npm start
    ```

@@ -272,21 +272,13 @@ OSRM_SERVER=http://192.168.1.100:5001 python main.py
 ### 시뮬레이션 맵 시각화 (React)
 
 ```bash
-cd visualization/simulation
+cd frontend
 npm install   # 최초 1회
 npm start     # http://localhost:3000
 ```
 
-시뮬레이션 실행 후 자동으로 `visualization/simulation/public/data/`에 결과가 복사되며,
+시뮬레이션 실행 후 자동으로 `frontend/public/data/`에 결과가 복사되며,
 `config.py`에서 `AUTO_LAUNCH_VIZ = True`로 설정하면 시뮬레이션 완료 후 자동 실행됩니다.
-
-### 대시보드 (HTML)
-
-시뮬레이션 완료 시 자동 생성됩니다:
-
-```bash
-open visualization/dashboard/assets/html/index_<simulation_name>.html
-```
 
 ### 결과 파일 구조
 
@@ -325,9 +317,7 @@ DTUMOS/
 │   ├── core/                   # 스키마, 타입, 설정
 │   └── data/                   # 데이터 관리
 │
-├── visualization/              # 시각화
-│   ├── simulation/             # React 맵 시각화
-│   └── dashboard/              # HTML 대시보드
+├── frontend/                   # React 웹 앱 (시각화 + 에이전트)
 │
 ├── data/                       # 입력 데이터
 ├── docker/                     # Docker 설정
@@ -453,7 +443,7 @@ echo "MAPBOX_TOKEN=pk.your_token" > .env
 ### `npm error: Could not read package.json`
 시각화 의존성이 설치되지 않았습니다:
 ```bash
-cd visualization/simulation
+cd frontend
 npm install
 ```
 

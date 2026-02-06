@@ -35,7 +35,7 @@ source venv/bin/activate  # Linux/Mac
 pip install -e ".[all]"
 
 # Install visualization dependencies
-cd visualization/simulation
+cd frontend
 npm install
 cd ../..
 ```
@@ -74,8 +74,7 @@ DTUMOS/
 │   ├── analytics/       # Dashboard generation
 │   └── utils/           # Utilities
 │
-├── visualization/       # React visualization app
-│   └── simulation/      # Unified dashboard
+├── frontend/            # React web app (visualization + agent)
 │
 ├── data/                # Input data
 │   ├── agents/          # Passenger/vehicle data
@@ -196,7 +195,7 @@ def dispatch_vehicles(
 For visualization code:
 
 ```bash
-cd visualization/simulation
+cd frontend
 npm run lint
 npm run format
 ```
@@ -272,7 +271,7 @@ pytest tests/integration/
 python main.py
 
 # Launch visualization
-cd visualization/simulation && npm start
+cd frontend && npm start
 ```
 
 ---

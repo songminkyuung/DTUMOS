@@ -162,10 +162,10 @@ def launch_viz():
             print("\n[SERVER] Stopped")
         except Exception as e:
             print(f"[ERROR] Visualization launch failed: {e}")
-            print("[TIP] Run manually: cd visualization/simulation && npm start")
+            print("[TIP] Run manually: cd frontend && npm start")
     else:
         print("\n[TIP] Run visualization manually:")
-        print("  cd visualization/simulation && npm start")
+        print("  cd frontend && npm start")
 
 
 def main():
