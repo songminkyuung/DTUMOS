@@ -65,34 +65,6 @@ const currData = (data, time) => {
   return arr;
 }
 
-// 현재 시간의 차량 마커와 상태 반환
-const currDriverMarkerWithState = (markerData, tripData, time) => {
-  // 현재 활성 trip에서 vehicle별 상태 추출
-  // vehicle_id 타입이 다를 수 있으므로 정수로 통일
-  const vehicleStates = {};
-  tripData.forEach(trip => {
-    const [start, end] = trip.timestamp;
-    if (start <= time && time <= end) {
-      const vid = Math.floor(trip.vehicle_id);  // 정수로 변환
-      vehicleStates[vid] = trip.board; // 0: dispatching, 1: occupied
-    }
-  });
-
-  // 마커 데이터에 상태 추가
-  const result = [];
-  markerData.forEach(v => {
-    const [start, end] = v.timestamp;
-    if (start <= time && time <= end) {
-      const vid = Math.floor(v.vehicle_id);  // 정수로 변환
-      const state = vehicleStates[vid];
-      result.push({
-        position: v.location,
-        state: state !== undefined ? state : -1  // -1: idle
-      });
-    }
-  });
-  return result;
-}
 
 const currResult = (data, time) => {
   const result = data.find(v => Number(v.time) === Math.floor(time));
@@ -148,11 +120,7 @@ const Trip = (props) => {
 
   // 원본 데이터
   const DRIVER_ALL = useMemo(() => props.data.DRIVER_TRIP || [], [props.data.DRIVER_TRIP]);
-  const D_MARKER_ALL = currDriverMarkerWithState(
-    props.data.DRIVER_MARKER || [],
-    props.data.DRIVER_TRIP || [],
-    time
-  );
+  const D_MARKER_ALL = currData(props.data.DRIVER_MARKER || [], time);
   const P_MARKER = currData(props.data.PASSENGER_MARKER, time) || [];
 
   // vehicleRatio에 따라 필터링 (일관된 샘플링)
@@ -220,28 +188,18 @@ const Trip = (props) => {
   const showTrips = vizLayerMode === 'trips' ||
     (vizLayerMode === 'auto' && currentZoom >= zoomThresholdTrips);
 
-  // 상태별 색상
-  const getVehicleColor = (state) => {
-    if (state === 1) return TRIP_COLOR_PALETTE.occupied;      // 승객 탑승: 청록
-    if (state === 0) return TRIP_COLOR_PALETTE.dispatched;    // 배차 중: 핑크
-    return TRIP_COLOR_PALETTE.idle;                            // 대기: 회색
-  };
-
   const layers = [
-    // 스캐터 레이어 (줌 아웃 시)
+    // 스캐터 레이어 (줌 아웃 시) - 차량 위치만 단일 색상으로 표시
     showScatter && showDrivers && new ScatterplotLayer({
       id: 'driver-scatter',
       data: D_MARKER,
-      getPosition: d => d.position,
-      getFillColor: d => getVehicleColor(d.state),
+      getPosition: d => d,
+      getFillColor: [0, 150, 255],  // 파란색
       getRadius: 80,
       opacity: 0.8,
       pickable: false,
       radiusMinPixels: 3,
       radiusMaxPixels: 8,
-      updateTriggers: {
-        getFillColor: [time]  // 시간 변경 시 색상 업데이트
-      }
     }),
 
     // 운전자 경로 애니메이션 레이어 (줌 인 시)
@@ -264,17 +222,14 @@ const Trip = (props) => {
     showTrips && showDrivers && new ScatterplotLayer({
       id: 'driver-marker',
       data: D_MARKER,
-      getPosition: d => d.position,
-      getFillColor: d => getVehicleColor(d.state),
+      getPosition: d => d,
+      getFillColor: [0, 150, 255],  // 파란색
       getRadius: 3,
       opacity: 0.8,
       pickable: false,
       radiusScale: 4,
       radiusMinPixels: 4,
       radiusMaxPixels: 8,
-      updateTriggers: {
-        getFillColor: [time]
-      }
     }),
 
     // 승객 마커
@@ -469,18 +424,23 @@ const Trip = (props) => {
           {/* 범례 */}
           <div style={{marginTop: '12px', borderTop: '1px solid #444', paddingTop: '8px', fontSize: '11px'}}>
             <div style={{fontWeight: 'bold', marginBottom: '6px'}}>Legend</div>
-            <div style={{display: 'flex', alignItems: 'center', marginBottom: '4px'}}>
-              <span style={{width: '12px', height: '12px', background: 'rgb(0,200,255)', borderRadius: '50%', marginRight: '8px'}}></span>
-              <span>Occupied (with passenger)</span>
-            </div>
-            <div style={{display: 'flex', alignItems: 'center', marginBottom: '4px'}}>
-              <span style={{width: '12px', height: '12px', background: 'rgb(255,20,147)', borderRadius: '50%', marginRight: '8px'}}></span>
-              <span>Dispatching (empty)</span>
-            </div>
-            <div style={{display: 'flex', alignItems: 'center', marginBottom: '4px'}}>
-              <span style={{width: '12px', height: '12px', background: 'rgb(128,128,128)', borderRadius: '50%', marginRight: '8px'}}></span>
-              <span>Idle (waiting)</span>
-            </div>
+            {showTrips ? (
+              <>
+                <div style={{display: 'flex', alignItems: 'center', marginBottom: '4px'}}>
+                  <span style={{width: '12px', height: '12px', background: 'rgb(0,200,255)', borderRadius: '50%', marginRight: '8px'}}></span>
+                  <span>Occupied (with passenger)</span>
+                </div>
+                <div style={{display: 'flex', alignItems: 'center', marginBottom: '4px'}}>
+                  <span style={{width: '12px', height: '12px', background: 'rgb(255,20,147)', borderRadius: '50%', marginRight: '8px'}}></span>
+                  <span>Dispatching (to pickup)</span>
+                </div>
+              </>
+            ) : (
+              <div style={{display: 'flex', alignItems: 'center', marginBottom: '4px'}}>
+                <span style={{width: '12px', height: '12px', background: 'rgb(0,150,255)', borderRadius: '50%', marginRight: '8px'}}></span>
+                <span>Vehicle Position</span>
+              </div>
+            )}
             <div style={{display: 'flex', alignItems: 'center'}}>
               <span style={{width: '12px', height: '12px', background: 'rgb(255,255,0)', borderRadius: '50%', marginRight: '8px'}}></span>
               <span>Waiting Passenger</span>
