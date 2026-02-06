@@ -73,7 +73,7 @@ export default function Report(props){
 
 
     const data1 = {
-        labels: ['Dispatching', 'Operating', 'Idle'],
+        labels: ['Dispatched', 'Occupied', 'Idle'],
         datasets: [{
           label: 'count',
           data: [
@@ -205,12 +205,12 @@ export default function Report(props){
 
                 <div className="legend-item">
                 <div className="legend-symbol"><div className="bar dispatch-bar"></div></div>
-                <div>Dispatching</div>
+                <div>Dispatched</div>
                 </div>
 
                 <div className="legend-item">
                 <div className="legend-symbol"><div className="bar operating-bar"></div></div>
-                <div>Operating</div>
+                <div>Occupied</div>
                 </div>
             </div>
             </div>

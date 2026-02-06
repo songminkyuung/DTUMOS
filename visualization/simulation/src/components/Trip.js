@@ -8,9 +8,9 @@ import DeckGL from '@deck.gl/react';
 import '../css/trip.css';
 
 export const TRIP_COLOR_PALETTE = {
-  occupied: [0, 200, 255],    // Operating (청록색)
-  dispatched: [255, 20, 147], // Dispatching (핑크)
-  idle: [128, 128, 128],      // Idle (회색)
+  occupied: [0, 200, 255],    // Occupied - 승객 탑승 (청록색)
+  dispatched: [255, 20, 147], // Dispatched - 픽업 이동 (핑크)
+  idle: [128, 128, 128],      // Idle - 대기 (회색)
 };
 
 const ambientLight = new AmbientLight({
@@ -426,23 +426,23 @@ const Trip = (props) => {
             <div style={{fontWeight: 'bold', marginBottom: '6px'}}>Legend</div>
             <div style={{display: 'flex', alignItems: 'center', marginBottom: '4px'}}>
               <span style={{width: '12px', height: '12px', background: 'rgb(128,128,128)', borderRadius: '50%', marginRight: '8px'}}></span>
-              <span>Idle Vehicle</span>
+              <span>Idle</span>
             </div>
             {showTrips && (
               <>
                 <div style={{display: 'flex', alignItems: 'center', marginBottom: '4px'}}>
                   <span style={{width: '12px', height: '12px', background: 'rgb(0,200,255)', borderRadius: '50%', marginRight: '8px'}}></span>
-                  <span>Occupied (with passenger)</span>
+                  <span>Occupied</span>
                 </div>
                 <div style={{display: 'flex', alignItems: 'center', marginBottom: '4px'}}>
                   <span style={{width: '12px', height: '12px', background: 'rgb(255,20,147)', borderRadius: '50%', marginRight: '8px'}}></span>
-                  <span>Dispatching (to pickup)</span>
+                  <span>Dispatched</span>
                 </div>
               </>
             )}
             <div style={{display: 'flex', alignItems: 'center'}}>
               <span style={{width: '12px', height: '12px', background: 'rgb(255,255,0)', borderRadius: '50%', marginRight: '8px'}}></span>
-              <span>Waiting Passenger</span>
+              <span>Passenger</span>
             </div>
           </div>
         </div>
