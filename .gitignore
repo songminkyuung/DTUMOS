@@ -116,6 +116,7 @@ nul
 benchmark_*.py
 web_interface/
 configs/
+visualization/
 # simul_result 안의 내용은 기본 무시(디렉터리 자체는 추적)
 simul_result/*
 
