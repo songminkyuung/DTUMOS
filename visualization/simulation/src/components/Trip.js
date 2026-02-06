@@ -189,12 +189,12 @@ const Trip = (props) => {
     (vizLayerMode === 'auto' && currentZoom >= zoomThresholdTrips);
 
   const layers = [
-    // 스캐터 레이어 (줌 아웃 시) - 차량 위치만 단일 색상으로 표시
+    // 스캐터 레이어 (줌 아웃 시) - 빈차(idle) 위치 표시
     showScatter && showDrivers && new ScatterplotLayer({
       id: 'driver-scatter',
       data: D_MARKER,
       getPosition: d => d,
-      getFillColor: [0, 150, 255],  // 파란색
+      getFillColor: TRIP_COLOR_PALETTE.idle,  // 회색 (idle)
       getRadius: 80,
       opacity: 0.8,
       pickable: false,
@@ -218,12 +218,12 @@ const Trip = (props) => {
       shadowEnabled: false,
     }),
 
-    // 운전자 마커 (줌 인 시)
+    // 운전자 마커 (줌 인 시) - 빈차(idle) 위치 표시
     showTrips && showDrivers && new ScatterplotLayer({
       id: 'driver-marker',
       data: D_MARKER,
       getPosition: d => d,
-      getFillColor: [0, 150, 255],  // 파란색
+      getFillColor: TRIP_COLOR_PALETTE.idle,  // 회색 (idle)
       getRadius: 3,
       opacity: 0.8,
       pickable: false,
@@ -424,7 +424,11 @@ const Trip = (props) => {
           {/* 범례 */}
           <div style={{marginTop: '12px', borderTop: '1px solid #444', paddingTop: '8px', fontSize: '11px'}}>
             <div style={{fontWeight: 'bold', marginBottom: '6px'}}>Legend</div>
-            {showTrips ? (
+            <div style={{display: 'flex', alignItems: 'center', marginBottom: '4px'}}>
+              <span style={{width: '12px', height: '12px', background: 'rgb(128,128,128)', borderRadius: '50%', marginRight: '8px'}}></span>
+              <span>Idle Vehicle</span>
+            </div>
+            {showTrips && (
               <>
                 <div style={{display: 'flex', alignItems: 'center', marginBottom: '4px'}}>
                   <span style={{width: '12px', height: '12px', background: 'rgb(0,200,255)', borderRadius: '50%', marginRight: '8px'}}></span>
@@ -435,11 +439,6 @@ const Trip = (props) => {
                   <span>Dispatching (to pickup)</span>
                 </div>
               </>
-            ) : (
-              <div style={{display: 'flex', alignItems: 'center', marginBottom: '4px'}}>
-                <span style={{width: '12px', height: '12px', background: 'rgb(0,150,255)', borderRadius: '50%', marginRight: '8px'}}></span>
-                <span>Vehicle Position</span>
-              </div>
             )}
             <div style={{display: 'flex', alignItems: 'center'}}>
               <span style={{width: '12px', height: '12px', background: 'rgb(255,255,0)', borderRadius: '50%', marginRight: '8px'}}></span>
