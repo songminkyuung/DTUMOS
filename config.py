@@ -23,12 +23,21 @@ BOUNDARY_PATH = "data/etc/seongnam_boundary.geojson"
 # =========== TIME SETTINGS ===========
 BASE_DATE = "2024-04-18"
 TIME_RANGE_START = 1080  # 18:00 (분 단위)
-TIME_RANGE_END = 1380    # 18:30 (분 단위)
+TIME_RANGE_END = 1260    # 18:30 (분 단위)
 
 # =========== FLEET SETTINGS ===========
 NUM_TAXIS = 100          # 택시 대수 (전체: 950)
-USE_SHIFT = True         # 교대 근무 스케줄 사용
 RANDOM_SEED = 42         # 재현성을 위한 난수 시드
+
+# Fleet Schedule: 시간대별 가용 차량 비율 조절
+# None이면 전 시간 100% (기존 방식)
+# 사용 예시:
+#   FLEET_SCHEDULE = {
+#       "interval": 30,  # 컨트롤 간격 (분): 10, 30, 60 등
+#       "ratios": [0.3, 0.5, 0.8, 1.0, 0.8, 0.5]  # 각 구간별 비율
+#   }
+# ratios 길이가 구간 수와 다르면 자동으로 interpolate됨
+FLEET_SCHEDULE = None
 
 # =========== SIMULATION SETTINGS ===========
 DISPATCH_MODE = 'in_order'       # 'in_order' | 'ortools'
@@ -69,7 +78,6 @@ MAP_ZOOM = 11
 
 # =========== OUTPUT PATHS ===========
 AGENTS_OUTPUT_DIR = "./data/agents"
-DASHBOARD_TEMPLATE = "./visualization/dashboard/index_simulation_base.html"
 
 # =========== OSRM ROUTING ENGINE ===========
 # OSRM Docker 컨테이너 설정

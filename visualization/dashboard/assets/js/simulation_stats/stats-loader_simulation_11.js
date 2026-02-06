@@ -2,9 +2,9 @@
 (function() {
     const statsData = {
         total_calls: 454,
-        failed_calls: 354,
-        failure_rate: 77.97,
-        vehicles_driven: 83
+        failed_calls: 189,
+        failure_rate: 41.63,
+        vehicles_driven: 100
     };
     
     window.addEventListener('DOMContentLoaded', function() {

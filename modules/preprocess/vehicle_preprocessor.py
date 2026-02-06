@@ -54,13 +54,79 @@ def adaptive_shift_patterns(start_min: int, end_min: int):
     else:
         return [("06","14",0.33),("14","22",0.33),("22","30",0.34)]
 
+
+# build fleet schedule from time-based ratios
+def build_fleet_schedule(n_total, start_min, end_min, fleet_schedule):
+    """
+    시간대별 fleet 비율에 맞춰 work_start/work_end 할당.
+
+    Args:
+        n_total: 총 차량 수
+        start_min: 시뮬레이션 시작 시간 (분)
+        end_min: 시뮬레이션 종료 시간 (분)
+        fleet_schedule: {
+            "interval": 30,  # 컨트롤 간격 (분)
+            "ratios": [0.3, 0.5, 0.8, 1.0, 0.8, 0.5]  # 각 구간별 비율
+        }
+
+    Returns:
+        DataFrame with vehicle_id, work_start, work_end, temporary_stopTime
+    """
+    interval = fleet_schedule["interval"]
+    ratios = np.array(fleet_schedule["ratios"], dtype=float)
+
+    duration = end_min - start_min
+    n_intervals = max(1, duration // interval)
+
+    # ratios 길이 조정: interpolate
+    if len(ratios) != n_intervals:
+        ratios = np.interp(
+            np.linspace(0, 1, n_intervals),
+            np.linspace(0, 1, len(ratios)),
+            ratios
+        )
+
+    # 각 구간별 목표 차량 수
+    targets = [int(round(n_total * r)) for r in ratios]
+
+    # 차량별 활성 구간 결정
+    # vid가 작을수록 더 많은 구간에서 활성 (우선순위 높은 차량)
+    rows = []
+    for vid in range(n_total):
+        active_intervals = [i for i, target in enumerate(targets) if vid < target]
+
+        if active_intervals:
+            work_start = start_min + min(active_intervals) * interval
+            work_end = start_min + (max(active_intervals) + 1) * interval
+        else:
+            # 모든 구간에서 비활성 (비율 0인 경우)
+            work_start = end_min
+            work_end = end_min
+
+        rows.append({
+            "vehicle_id": vid,
+            "work_start": work_start,
+            "work_end": work_end,
+            "temporary_stopTime": 0
+        })
+
+    print(f"[FleetSchedule] interval={interval}min, {n_intervals} intervals")
+    print(f"  ratios: {[f'{r:.1%}' for r in ratios]}")
+    print(f"  targets: {targets}")
+
+    return pd.DataFrame(rows)
+
+
 # build vehicle schedule
-def build_vehicle_schedule(n_total, start_min, end_min, use_shift=False):
-    """교대패턴 옵션에 따라 스케줄 생성"""
-    if use_shift:
-        splits = adaptive_shift_patterns(start_min, end_min)
-        df = build_rows(0, n_total, splits)
-        print(f"[ShiftMode] Automatic vehicle shift scheduling applied.")
+def build_vehicle_schedule(n_total, start_min, end_min, fleet_schedule=None):
+    """
+    차량 스케줄 생성.
+
+    Args:
+        fleet_schedule: None이면 전 시간 100%, dict면 시간대별 비율 적용
+    """
+    if fleet_schedule is not None:
+        return build_fleet_schedule(n_total, start_min, end_min, fleet_schedule)
     else:
         df = pd.DataFrame({
             "vehicle_id": range(n_total),
@@ -68,8 +134,8 @@ def build_vehicle_schedule(n_total, start_min, end_min, use_shift=False):
             "work_end": end_min,
             "temporary_stopTime": 0
         })
-        print("[SimpleMode] Uniform working schedule applied to all vehicles.")
-    return df
+        print("[Uniform] All vehicles active for entire simulation.")
+        return df
 
 
 # -----------------------------------------------------------
@@ -226,21 +292,24 @@ def preprocess_vehicles(
     n_total: int,
     start_min: int,
     end_min: int,
-    use_shift: bool = False,
+    fleet_schedule: dict | None = None,
     seed: int | None = None,
     output_dir: str = "./data/agents"
 ):
     """
-    교대패턴 + 랜덤 초기위치 포함 차량 전처리 메인 함수
+    시간대별 fleet 비율 + 랜덤 초기위치 포함 차량 전처리 메인 함수
+
+    Args:
+        fleet_schedule: None이면 전 시간 100%, dict면 시간대별 비율 적용
+            예: {"interval": 30, "ratios": [0.3, 0.5, 0.8, 1.0, 0.8, 0.5]}
     """
     # 1. set seed
-    # Seed 고정
     if seed is not None:
         random.seed(seed)
         np.random.seed(seed)
 
     # 2. build vehicle schedule
-    vehicle_df = build_vehicle_schedule(n_total, start_min, end_min, use_shift)
+    vehicle_df = build_vehicle_schedule(n_total, start_min, end_min, fleet_schedule)
 
     # 3. generate vehicle fields
     vehicle_df = generate_vehicle_fields(vehicle_df)

@@ -576,7 +576,7 @@ async def _run_simulation(args: dict) -> list[TextContent]:
                 n_total=taxis,
                 start_min=time_start,
                 end_min=time_end,
-                use_shift=True,
+                fleet_schedule=None,  # Use uniform schedule
                 seed=42,
                 output_dir=agents_output_dir
             )

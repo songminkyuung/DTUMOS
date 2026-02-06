@@ -29,10 +29,7 @@ from modules.preprocess.passenger_preprocessor import preprocess_passengers
 from modules.preprocess.vehicle_preprocessor import preprocess_vehicles
 from modules.preprocess.data_preprocessor import get_preprocessed_data
 from modules.analytics.dashboard import (
-    generate_dashboard_materials,
-    dashboard_config,
     generate_simulation_result_json,
-    generate_html_js_files,
     sync_to_npm,
     launch_visualization,
 )
@@ -84,7 +81,7 @@ def preprocess():
         n_total=cfg.NUM_TAXIS,
         start_min=cfg.TIME_RANGE_START,
         end_min=cfg.TIME_RANGE_END,
-        use_shift=cfg.USE_SHIFT,
+        fleet_schedule=cfg.FLEET_SCHEDULE,
         seed=cfg.RANDOM_SEED,
         output_dir=cfg.AGENTS_OUTPUT_DIR
     )
@@ -139,24 +136,10 @@ def postprocess(save_path, simul_configs):
     print("\n[POSTPROCESS]")
     print(f"- Simulation name: {simulation_name}")
 
-    # Dashboard configuration
-    dash_config = dashboard_config.copy()
-    dash_config['time_range'] = simul_configs['time_range']
-    dash_config['base_path'] = f"./simul_result/{simul_configs['additional_path']}/"
-    dash_config['save_figure_path'] = f"./visualization/dashboard/assets/figure/{simulation_name}_figures/"
-    dash_config['save_file_path'] = f"./visualization/dashboard/assets/data/{simulation_name}_data/"
-    dash_config['save_html_path'] = f"./visualization/dashboard/assets/html/index_{simulation_name}.html"
-
-    os.makedirs(dash_config['save_figure_path'], exist_ok=True)
-    os.makedirs(dash_config['save_file_path'], exist_ok=True)
-    os.makedirs(os.path.dirname(dash_config['save_html_path']), exist_ok=True)
-
-    generate_dashboard_materials(dash_config, simulation_name, mapbox_token=simul_configs.get('mapbox_token'))
-    generate_html_js_files(simulation_name)
     sync_to_npm(simul_configs)
 
     print("\n[RESULT]")
-    print(f"  Dashboard: {dash_config['save_html_path']}")
+    print(f"  Data synced to React visualization")
 
     return simulation_name
 

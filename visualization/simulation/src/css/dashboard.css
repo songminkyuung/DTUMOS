@@ -66,6 +66,7 @@
   margin-bottom: 20px;
   padding-bottom: 10px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  align-items: center;
 }
 
 .section-tab {
@@ -87,6 +88,36 @@
 .section-tab.active {
   background: rgba(0, 212, 255, 0.15);
   border-color: #00d4ff;
+  color: #00d4ff;
+}
+
+/* Bin Selector */
+.bin-selector {
+  margin-left: auto;
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+
+.bin-btn {
+  padding: 6px 12px;
+  background: transparent;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 4px;
+  color: #888;
+  font-size: 12px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.bin-btn:hover {
+  background: rgba(255, 255, 255, 0.05);
+  color: #ccc;
+}
+
+.bin-btn.active {
+  background: rgba(0, 212, 255, 0.1);
+  border-color: rgba(0, 212, 255, 0.5);
   color: #00d4ff;
 }
 
@@ -124,6 +155,116 @@
   height: 250px;
 }
 
+/* Chart with Summary Panel */
+.chart-with-summary {
+  display: flex;
+  gap: 20px;
+}
+
+.chart-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.chart-summary-panel {
+  width: 140px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 16px;
+  padding-left: 20px;
+  border-left: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.side-stat {
+  text-align: center;
+}
+
+.side-stat-value {
+  font-size: 20px;
+  font-weight: 600;
+  color: #00d4ff;
+  line-height: 1.2;
+}
+
+.side-stat-label {
+  font-size: 11px;
+  color: #777;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  margin-top: 2px;
+}
+
+/* Service Breakdown Gauge */
+.service-breakdown {
+  padding: 10px 0;
+}
+
+.gauge-bar {
+  display: flex;
+  height: 32px;
+  border-radius: 6px;
+  overflow: hidden;
+  margin-bottom: 16px;
+}
+
+.gauge-seg {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 600;
+  color: #fff;
+  transition: width 0.3s ease;
+  min-width: 0;
+}
+
+.gauge-seg.served-ok {
+  background: rgba(75, 192, 192, 0.85);
+}
+
+.gauge-seg.svc-fail {
+  background: rgba(255, 159, 64, 0.85);
+}
+
+.gauge-seg.req-fail {
+  background: rgba(255, 99, 132, 0.85);
+}
+
+.gauge-legend {
+  display: flex;
+  gap: 24px;
+  justify-content: center;
+}
+
+.gauge-legend-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: #bbb;
+}
+
+.gauge-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  flex-shrink: 0;
+}
+
+.gauge-dot.served-ok {
+  background: rgba(75, 192, 192, 0.85);
+}
+
+.gauge-dot.svc-fail {
+  background: rgba(255, 159, 64, 0.85);
+}
+
+.gauge-dot.req-fail {
+  background: rgba(255, 99, 132, 0.85);
+}
+
 /* Scrollbar */
 .dashboard-container::-webkit-scrollbar {
   width: 8px;
@@ -151,6 +292,20 @@
   .chart-card.full-width {
     grid-column: 1;
   }
+
+  .chart-with-summary {
+    flex-direction: column;
+  }
+
+  .chart-summary-panel {
+    width: 100%;
+    flex-direction: row;
+    justify-content: space-around;
+    border-left: none;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    padding-left: 0;
+    padding-top: 16px;
+  }
 }
 
 @media (max-width: 768px) {
@@ -160,5 +315,11 @@
 
   .card-value {
     font-size: 24px;
+  }
+
+  .gauge-legend {
+    flex-direction: column;
+    gap: 8px;
+    align-items: flex-start;
   }
 }

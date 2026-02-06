@@ -72,10 +72,7 @@ def run(region, city, taxis, time, dispatch, matrix, date, scenario, fast_routin
     from modules.preprocess.vehicle_preprocessor import preprocess_vehicles
     from modules.preprocess.data_preprocessor import get_preprocessed_data
     from modules.analytics.dashboard import (
-        generate_dashboard_materials,
-        dashboard_config,
         generate_simulation_result_json,
-        generate_html_js_files,
         sync_to_npm,
         launch_visualization,
     )
@@ -176,7 +173,7 @@ def run(region, city, taxis, time, dispatch, matrix, date, scenario, fast_routin
             n_total=taxis,
             start_min=time_start,
             end_min=time_end,
-            use_shift=True,
+            fleet_schedule=None,  # Use uniform schedule; can pass {"interval": 30, "ratios": [...]} for time-based control
             seed=42,
             output_dir=agents_output_dir
         )
@@ -220,24 +217,10 @@ def run(region, city, taxis, time, dispatch, matrix, date, scenario, fast_routin
     click.echo("\n[POSTPROCESS]")
     click.echo(f"- Simulation name: {simulation_name}")
 
-    # Dashboard
-    dash_config = dashboard_config.copy()
-    dash_config['time_range'] = configs['time_range']
-    dash_config['base_path'] = f"./simul_result/{configs['additional_path']}/"
-    dash_config['save_figure_path'] = f"./visualization/dashboard/assets/figure/{simulation_name}_figures/"
-    dash_config['save_file_path'] = f"./visualization/dashboard/assets/data/{simulation_name}_data/"
-    dash_config['save_html_path'] = f"./visualization/dashboard/assets/html/index_{simulation_name}.html"
-
-    os.makedirs(dash_config['save_figure_path'], exist_ok=True)
-    os.makedirs(dash_config['save_file_path'], exist_ok=True)
-    os.makedirs(os.path.dirname(dash_config['save_html_path']), exist_ok=True)
-
-    generate_dashboard_materials(dash_config, simulation_name, mapbox_token=configs.get('mapbox_token'))
-    generate_html_js_files(simulation_name)
     sync_to_npm(configs)
 
     click.echo("\n[RESULT]")
-    click.echo(f"  Dashboard: {dash_config['save_html_path']}")
+    click.echo(f"  Data synced to React visualization")
 
     click.echo()
     click.echo("=" * 50)
@@ -329,7 +312,7 @@ def preprocess(date, time, taxis):
         n_total=taxis,
         start_min=time_start,
         end_min=time_end,
-        use_shift=True,
+        fleet_schedule=None,  # Use uniform schedule; can pass {"interval": 30, "ratios": [...]} for time-based control
         seed=42,
         output_dir=agents_output_dir
     )
