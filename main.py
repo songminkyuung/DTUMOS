@@ -100,12 +100,11 @@ def load_data(simul_configs):
     if cfg.NUM_TAXIS and cfg.NUM_TAXIS < len(vehicles):
         vehicles = vehicles.head(cfg.NUM_TAXIS).reset_index(drop=True)
 
+    passengers, vehicles = get_preprocessed_data(passengers, vehicles, simul_configs)
+
     print("\n[CONFIG]")
     print(f"- Vehicles: {len(vehicles)}")
     print(f"- Time Range: {cfg.TIME_RANGE_START//60:02d}:00 ~ {cfg.TIME_RANGE_END//60:02d}:00")
-    print(f"- Passengers: {len(passengers)}")
-
-    passengers, vehicles = get_preprocessed_data(passengers, vehicles, simul_configs)
     print(f"- Passengers: {len(passengers)}")
 
     return passengers, vehicles
