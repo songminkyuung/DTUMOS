@@ -103,6 +103,36 @@
 - React Agent UI: Chat.js, AlgorithmEditor.js, Experiments.js
 - docker-compose.yml, Dockerfile.api
 
+### 2025-01-XX: 시각화 개선 및 시뮬레이션 엔진 수정
+- deck.gl 기반 차량 상태 색상 표시 (ScatterplotLayer)
+- vehicle_id 정수 변환, idle 차량 단일 색상 처리
+- 시뮬레이션 성능 최적화 및 viz_ratio 컨트롤 추가
+- OSRM v6 ARM64 네이티브 이미지 전환, 경로 설정 가능하게 변경
+- OSRM 자동 감지 및 public fallback 적용
+
+### 2025-01-XX: 프로젝트 구조 정리
+- `visualization/simulation/` → `frontend/`로 리네임
+- vehicle state 용어 통일 (standardize terminology)
+- vehicle `work_start` 단위 변환 및 누락된 passenger 컬럼 수정
+
+### 2025-02-06: Agentic Chat 시스템 (SSE 스트리밍)
+- OrchestratorAgent + InterpreterAgent: LLM function calling 기반 시뮬레이션 실행/분석
+- LLM 클라이언트 추상화 (`src/dtumos/agentic/llm.py`) — Gemini 스트리밍 지원
+- SSE 기반 채팅 엔드포인트 (`POST /api/agent/chat`), context/simulations API 추가
+- Data router (`/api/data/`) 시뮬레이션 파일 서빙
+- ContextPanel (KPI 표시), ParameterSidebar (파라미터 설정 UI) 신규
+- SpatialMap 컴포넌트 (deck.gl H3 헥사곤) 신규
+- MCP 서버를 공유 simulation core 사용하도록 리팩토링
+- Dashboard 차트 개선 및 time bin 컨트롤 추가
+- App 레이아웃: Chat + Dashboard 탭 구조, 사이드바 통합
+
+### 2025-02-06: Direct Simulation Run (LLM 우회)
+- `POST /api/simulation/run-stream`: SSE 스트리밍 시뮬레이션 실행 엔드포인트
+- ParameterSidebar "Run" → LLM 거치지 않고 직접 API 호출
+- `build_simulation_configs`: `matrix_mode`, `add_board_time`, `add_alight_time`, `viz_ratio` 파라미터화
+- `load_simulation_data`: `seed`, `fleet_schedule` 파라미터 추가
+- 완료 시 ContextPanel 자동 표시 및 결과 요약 직접 구성
+
 ---
 
 ## References
