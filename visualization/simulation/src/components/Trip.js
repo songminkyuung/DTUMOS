@@ -68,11 +68,13 @@ const currData = (data, time) => {
 // 현재 시간의 차량 마커와 상태 반환
 const currDriverMarkerWithState = (markerData, tripData, time) => {
   // 현재 활성 trip에서 vehicle별 상태 추출
+  // vehicle_id 타입이 다를 수 있으므로 정수로 통일
   const vehicleStates = {};
   tripData.forEach(trip => {
     const [start, end] = trip.timestamp;
     if (start <= time && time <= end) {
-      vehicleStates[trip.vehicle_id] = trip.board; // 0: dispatching, 1: occupied
+      const vid = Math.floor(trip.vehicle_id);  // 정수로 변환
+      vehicleStates[vid] = trip.board; // 0: dispatching, 1: occupied
     }
   });
 
@@ -81,7 +83,8 @@ const currDriverMarkerWithState = (markerData, tripData, time) => {
   markerData.forEach(v => {
     const [start, end] = v.timestamp;
     if (start <= time && time <= end) {
-      const state = vehicleStates[v.vehicle_id];
+      const vid = Math.floor(v.vehicle_id);  // 정수로 변환
+      const state = vehicleStates[vid];
       result.push({
         position: v.location,
         state: state !== undefined ? state : -1  // -1: idle
