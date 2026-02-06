@@ -41,9 +41,11 @@ def vehicle_preprocessing(vehicles, configs):
         'temporary_stopTime', 'lat', 'lon'
     ]]
     
-    # Convert work hours to minutes
-    vehicles['work_start'] = vehicles['work_start'] * 60
-    vehicles['work_end'] = vehicles['work_end'] * 60
+    # Ensure work_start/work_end are in minutes (data may already be in minutes)
+    # If values look like hours (< 48), convert to minutes; otherwise keep as-is
+    if len(vehicles) > 0 and vehicles['work_start'].max() < 48:
+        vehicles['work_start'] = vehicles['work_start'] * 60
+        vehicles['work_end'] = vehicles['work_end'] * 60
 
     # Apply corp/private vehicle split if configured
     if configs.get("corp_priv_split"):

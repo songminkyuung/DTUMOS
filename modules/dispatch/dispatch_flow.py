@@ -278,7 +278,7 @@ def address_current_active_vehicle(current_active_vehicle, time, save_path, simu
     del vehicle_marker_inf
 
     # Save passenger marker data
-    passenger_marker_inf = current_active_vehicle[['P_ID', 'P_ride_lat', 'P_ride_lon', 'P_request_time']]
+    passenger_marker_inf = current_active_vehicle[['P_ID', 'P_ride_lat', 'P_ride_lon', 'P_alight_lat', 'P_alight_lon', 'P_request_time']]
     passenger_marker_inf['P_ride_time'] = [o['timestamp'][-1] + time for o in routing_result_O]
 
     if len(passenger_marker_inf) >= 1:
@@ -287,6 +287,7 @@ def address_current_active_vehicle(current_active_vehicle, time, save_path, simu
                 'passenger_id': row['P_ID'],
                 'status': 1,
                 'location': [row['P_ride_lon'], row['P_ride_lat']],
+                'destination': [row['P_alight_lon'], row['P_alight_lat']],
                 'timestamp': [row['P_request_time'], row['P_ride_time']]
             }
             for _, row in passenger_marker_inf.iterrows()
