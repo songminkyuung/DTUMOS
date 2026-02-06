@@ -144,8 +144,43 @@ def postprocess(save_path, simul_configs):
     return simulation_name
 
 
+def start_api_server():
+    """API 서버를 백그라운드로 시작"""
+    import subprocess
+    import time
+
+    print("\n[API SERVER] Starting on http://localhost:8000 ...")
+    api_process = subprocess.Popen(
+        [sys.executable, "-m", "uvicorn", "dtumos.api.main:app",
+         "--host", "0.0.0.0", "--port", "8000"],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+
+    # 서버 시작 대기
+    for _ in range(10):
+        try:
+            import urllib.request
+            urllib.request.urlopen("http://localhost:8000/health", timeout=1)
+            print("[API SERVER] Ready")
+            return api_process
+        except Exception:
+            time.sleep(0.5)
+
+    print("[API SERVER] Started (may take a moment)")
+    return api_process
+
+
 def launch_viz():
-    """시각화 실행"""
+    """시각화 + API 서버 실행"""
+    # API 서버 시작 (프론트엔드에서 시뮬레이션 실행에 필요)
+    api_process = None
+    try:
+        api_process = start_api_server()
+    except Exception as e:
+        print(f"[API SERVER] Could not start: {e}")
+        print("[TIP] Run manually: dtumos-api")
+
     if cfg.AUTO_LAUNCH_VIZ:
         print("\n[VISUALIZATION] Launching...")
         try:
@@ -166,6 +201,15 @@ def launch_viz():
     else:
         print("\n[TIP] Run visualization manually:")
         print("  cd frontend && npm start")
+
+    # API 서버가 떠 있으면 프론트엔드 종료 시까지 유지
+    if api_process:
+        try:
+            print("\n[TIP] Press Ctrl+C to stop all servers...")
+            api_process.wait()
+        except KeyboardInterrupt:
+            api_process.terminate()
+            print("\n[API SERVER] Stopped")
 
 
 def main():

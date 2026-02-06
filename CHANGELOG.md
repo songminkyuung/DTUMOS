@@ -103,6 +103,11 @@
 - React Agent UI: Chat.js, AlgorithmEditor.js, Experiments.js
 - docker-compose.yml, Dockerfile.api
 
+### 2025-02-06: API 서버 자동 시작
+- `main.py`: 시뮬레이션 완료 후 API 서버(`:8000`)를 백그라운드로 자동 시작
+- `npm start`: `concurrently`로 React 프론트엔드 + API 서버 동시 실행
+- 별도 터미널에서 `dtumos-api`를 수동으로 띄울 필요 없음
+
 ### 2025-01-XX: 시각화 개선 및 시뮬레이션 엔진 수정
 - deck.gl 기반 차량 상태 색상 표시 (ScatterplotLayer)
 - vehicle_id 정수 변환, idle 차량 단일 색상 처리
