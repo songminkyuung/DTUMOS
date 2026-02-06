@@ -252,7 +252,8 @@ def sync_to_npm(simul_configs):
         "MAPBOX_STYLE": simul_configs.get('mapbox_style', None),
         "MAP_CENTER_LON": simul_configs.get('map_center_lon', 127.12),
         "MAP_CENTER_LAT": simul_configs.get('map_center_lat', 37.42),
-        "MAP_ZOOM": simul_configs.get('map_zoom', 11)
+        "MAP_ZOOM": simul_configs.get('map_zoom', 11),
+        "VIZ_LAYER_MODE": simul_configs.get('viz_layer_mode', 'auto')
     }
     with open(config_path, 'w', encoding='utf-8') as f:
         json.dump(config_data, f, ensure_ascii=False, indent=2)

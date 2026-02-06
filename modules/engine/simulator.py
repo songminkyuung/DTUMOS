@@ -4,7 +4,7 @@ from tqdm import tqdm
 
 from .config_manager import extract_selector, dispatch_selector, base_configs
 from .state_updater import update_passenger, update_vehicle
-from .io_manager import generate_path_to_save, save_json_data, checking_progress
+from .io_manager import generate_path_to_save, save_json_data, checking_progress, init_json_buffers, flush_json_buffers
 from ..preprocess.data_preprocessor import crop_data_by_timerange, get_preprocessed_data
 
 
@@ -75,6 +75,9 @@ class Simulator:
         print(f"- Passengers: {len(self.passengers)}")
         print("\n[SIMULATION]")
         print("Running simulation...")
+
+        # Initialize JSON buffers for batch writing (performance optimization)
+        init_json_buffers()
         
         with tqdm(total=end_time - start_time, desc="simulation", unit="minutes") as pbar:
             for time in range(start_time, end_time):
@@ -121,6 +124,9 @@ class Simulator:
                 )
 
                 pbar.update(1)
+
+        # Flush all buffered JSON data to files at once (performance optimization)
+        flush_json_buffers(self.configs['save_path'])
 
         print("Simulation completed.")
         return self.get_results()

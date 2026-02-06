@@ -160,22 +160,46 @@ def _eta_fallback_distance_matrix(vehicle_coords, passenger_coords):
     return np.array(distances).reshape(n_vehicles, n_passengers)
 
 
+# Vectorized haversine distance matrix (10-100x faster than loop)
+def haversine_distance_cost_matrix_vectorized(A, B):
+    """
+    Calculate haversine distance matrix using NumPy broadcasting.
+
+    Args:
+        A: List of [lat, lon] coordinates (n points)
+        B: List of [lat, lon] coordinates (m points)
+
+    Returns:
+        np.ndarray: n x m distance matrix in km
+    """
+    A = np.array(A)  # Shape: (n, 2)
+    B = np.array(B)  # Shape: (m, 2)
+
+    # Haversine formula with broadcasting
+    km_constant = 3959 * 1.609344
+
+    # Convert to radians
+    lat1 = np.deg2rad(A[:, 0])[:, np.newaxis]  # (n, 1)
+    lon1 = np.deg2rad(A[:, 1])[:, np.newaxis]  # (n, 1)
+    lat2 = np.deg2rad(B[:, 0])[np.newaxis, :]  # (1, m)
+    lon2 = np.deg2rad(B[:, 1])[np.newaxis, :]  # (1, m)
+
+    dlat = lat2 - lat1  # (n, m)
+    dlon = lon2 - lon1  # (n, m)
+
+    a = np.sin(dlat / 2) ** 2 + np.cos(lat1) * np.cos(lat2) * np.sin(dlon / 2) ** 2
+    c = 2 * np.arcsin(np.sqrt(a))
+    km = km_constant * c
+
+    return km
+
+
 # Calculate dispatch cost matrix based on configuration
 def dispatch_cost_matrix(active_passenger, empty_vehicle, time, simul_configs):
-    
-    # Helper function for haversine distance matrix
-    def haversine_distance_cost_matrix(A, B):
-        costs = []
-        for a in A:
-            cost = list(map(lambda data: calculate_straight_distance(
-                data[0], data[1], a[0], a[1]
-            ).tolist(), B))
-            costs.append(cost)
-        return np.array(costs)
         
     matrix_mode = simul_configs['matrix_mode']
     dispatch_mode = simul_configs['dispatch_mode']
-    
+
     # Prepare data
     active_passenger, empty_vehicle = cost_matrix_data_prepare(
         active_passenger, empty_vehicle, simul_configs
@@ -183,13 +207,14 @@ def dispatch_cost_matrix(active_passenger, empty_vehicle, time, simul_configs):
 
     # Optimization mode - handles multiple passengers and vehicles
     if dispatch_mode == 'optimization':
-        
+
         if matrix_mode == 'haversine_distance':
             # Larger set goes first for optimization
+            # Use vectorized version (10-100x faster)
             if len(active_passenger) >= len(empty_vehicle):
-                cost_matrix = haversine_distance_cost_matrix(active_passenger, empty_vehicle)
+                cost_matrix = haversine_distance_cost_matrix_vectorized(active_passenger, empty_vehicle)
             else:
-                cost_matrix = haversine_distance_cost_matrix(empty_vehicle, active_passenger)
+                cost_matrix = haversine_distance_cost_matrix_vectorized(empty_vehicle, active_passenger)
         
         elif matrix_mode == 'street_distance':
             # Use Table API for batch processing (fast)

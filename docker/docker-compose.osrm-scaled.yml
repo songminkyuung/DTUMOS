@@ -1,0 +1,55 @@
+# DTUMOS OSRM High-Performance Setup
+#
+# 4 instances for parallel request handling.
+# Requires 8+ CPU cores and 8GB+ RAM.
+#
+# Usage:
+#   docker-compose -f docker/docker-compose.osrm-scaled.yml up -d
+#
+# Environment variables (set in .env):
+#   OSRM_DATA_PATH    - Path to OSRM data directory
+#   OSRM_ALGORITHM    - Routing algorithm (default: mld)
+#   OSRM_THREADS      - Threads per instance (default: 2)
+#   OSRM_DATA_FILE    - OSRM data file name (default: south-korea-latest.osrm)
+
+x-osrm-common: &osrm-common
+  image: ghcr.io/project-osrm/osrm-backend:v6.0.0
+  restart: unless-stopped
+  volumes:
+    - ${OSRM_DATA_PATH:-../data/osrm}:/data:ro
+  command: >
+    osrm-routed
+    --algorithm ${OSRM_ALGORITHM:-mld}
+    --threads ${OSRM_THREADS:-2}
+    --max-table-size 10000
+    --max-matching-size 1000
+    /data/${OSRM_DATA_FILE:-south-korea-latest.osrm}
+  deploy:
+    resources:
+      limits:
+        memory: 2G
+
+services:
+  osrm-1:
+    <<: *osrm-common
+    container_name: dtumos-osrm-1
+    ports:
+      - "5001:5000"
+
+  osrm-2:
+    <<: *osrm-common
+    container_name: dtumos-osrm-2
+    ports:
+      - "5002:5000"
+
+  osrm-3:
+    <<: *osrm-common
+    container_name: dtumos-osrm-3
+    ports:
+      - "5003:5000"
+
+  osrm-4:
+    <<: *osrm-common
+    container_name: dtumos-osrm-4
+    ports:
+      - "5004:5000"

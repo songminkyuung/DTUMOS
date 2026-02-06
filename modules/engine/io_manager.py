@@ -1,8 +1,54 @@
 import os
 import json
 import pandas as pd
-import matplotlib.pyplot as plt
-from IPython.display import clear_output
+from typing import Dict, List, Any
+
+
+# In-memory buffer for JSON data (avoids repeated file I/O)
+_json_buffers: Dict[str, List[Any]] = {}
+
+
+def init_json_buffers():
+    """Initialize/reset JSON buffers at simulation start."""
+    global _json_buffers
+    _json_buffers = {}
+
+
+def get_json_buffer(file_name: str) -> List[Any]:
+    """Get buffer for a specific file."""
+    global _json_buffers
+    if file_name not in _json_buffers:
+        _json_buffers[file_name] = []
+    return _json_buffers[file_name]
+
+
+def _convert_numpy_types(obj):
+    """Convert numpy types to Python native types for JSON serialization."""
+    import numpy as np
+    if isinstance(obj, dict):
+        return {k: _convert_numpy_types(v) for k, v in obj.items()}
+    elif isinstance(obj, list):
+        return [_convert_numpy_types(v) for v in obj]
+    elif isinstance(obj, (np.integer, np.int64, np.int32)):
+        return int(obj)
+    elif isinstance(obj, (np.floating, np.float64, np.float32)):
+        return float(obj)
+    elif isinstance(obj, np.ndarray):
+        return obj.tolist()
+    return obj
+
+
+def flush_json_buffers(save_path: str):
+    """Write all buffered data to files at once (call at simulation end)."""
+    global _json_buffers
+    for file_name, data in _json_buffers.items():
+        if data:
+            file_path = os.path.join(save_path, f'{file_name}.json')
+            # Convert numpy types to native Python types
+            data = _convert_numpy_types(data)
+            with open(file_path, 'w') as f:
+                json.dump(data, f)
+    _json_buffers = {}
 
 
 # Generate directory path for saving simulation results
@@ -37,29 +83,33 @@ def generate_path_to_save(result_folder_name=None, additional_path=None):
     return base_path
 
 
-# Save data to JSON file (append if exists)
+# Save data to JSON file (buffered - accumulates in memory, writes at end)
 def save_json_data(current_data, save_path, file_name):
+    """Append data to in-memory buffer (fast). Call flush_json_buffers() to write."""
+    buffer = get_json_buffer(file_name)
+    buffer.extend(current_data)
+
+
+# Legacy function for immediate file write (use only when needed)
+def save_json_data_immediate(current_data, save_path, file_name):
+    """Write data to file immediately (slower, for debugging)."""
     file_path = os.path.join(save_path, f'{file_name}.json')
-    
-    if os.path.isfile(file_path): 
-        # Append to existing file
+
+    if os.path.isfile(file_path):
         with open(file_path, 'r') as f:
             prior_data = json.load(f)
-        
         prior_data.extend(current_data)
-        
         with open(file_path, 'w') as f:
             json.dump(prior_data, f)
     else:
-        # Create new file
         with open(file_path, 'w') as f:
             json.dump(current_data, f)    
 
 
-# Track and visualize simulation progress
-def checking_progress(simulation_record, current_time, requested_passenger, 
+# Track simulation progress (records saved to CSV, visualized in React dashboard)
+def checking_progress(simulation_record, current_time, requested_passenger,
                      fail_passenger, empty_vehicle, active_vehicle, inform):
-    
+
     time_range = inform['time_range']
     save_path = inform['save_path']
 
@@ -72,33 +122,10 @@ def checking_progress(simulation_record, current_time, requested_passenger,
         'driving_vehicle_cnt': [len(active_vehicle)]
     })
 
-    simulation_record = pd.concat([simulation_record, current_record]).reset_index(drop=True)
+    simulation_record = pd.concat([simulation_record, current_record], ignore_index=True)
 
-    # Display operation graph
-    if inform.get('view_operation_graph', True):
-        clear_output(True)
-        plt.figure(figsize=(18, 10))
-        plt.rcParams['axes.grid'] = True 
-        
-        plt.plot(simulation_record['time'].values, 
-                simulation_record['waiting_passenger_cnt'].values, 
-                label=f"Waiting passengers ({len(requested_passenger)})", 
-                color='royalblue')
-        
-        plt.plot(simulation_record['time'].values, 
-                simulation_record['empty_vehicle_cnt'].values, 
-                label=f"Idle vehicles ({len(empty_vehicle)})", 
-                color='darkorange')
-        
-        plt.plot(simulation_record['time'].values, 
-                simulation_record['driving_vehicle_cnt'].values, 
-                label=f"In-service vehicles ({len(active_vehicle)})", 
-                color='limegreen')
-        
-        plt.legend()
-
-    # Save final simulation record
+    # Save record at final step (visualization handled by React dashboard)
     if current_time == (time_range[-1] - 1):
         simulation_record.to_csv(os.path.join(save_path, 'record.csv'), index=False)
-    
+
     return simulation_record

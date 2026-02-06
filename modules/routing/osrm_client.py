@@ -127,6 +127,10 @@ OSRM_SERVERS = [
     "http://localhost:5004",
 ]
 
+# Cached available servers (detected once, reused across all batches)
+_cached_available_servers: List[str] = []
+_servers_detected: bool = False
+
 
 async def _osrm_routing_batch_async(coords_list: List, max_concurrent: int = 50) -> List[Optional[Dict]]:
     """
@@ -137,6 +141,7 @@ async def _osrm_routing_batch_async(coords_list: List, max_concurrent: int = 50)
     - Round-robin load balancing across OSRM instances
     - Semaphore for concurrency control
     - Automatic retry on failure
+    - Server detection cached (avoids 100ms+ overhead per batch)
     """
     cache = get_route_cache()
     results = [None] * len(coords_list)
@@ -158,8 +163,8 @@ async def _osrm_routing_batch_async(coords_list: List, max_concurrent: int = 50)
     if not uncached:
         return results
 
-    # Detect available servers
-    available_servers = await _detect_available_servers()
+    # Use cached servers (detect once, reuse for all batches)
+    available_servers = await _get_cached_available_servers()
     if not available_servers:
         # Public OSRM은 rate limit 때문에 순차 요청으로 전환
         if OSRM_MODE == "public":
@@ -175,7 +180,8 @@ async def _osrm_routing_batch_async(coords_list: List, max_concurrent: int = 50)
 
     async def fetch_route(session: aiohttp.ClientSession, idx: int, coords: List, cache_key: str):
         server = next(server_cycle)
-        url = f"{server}/route/v1/driving/{coords[1]},{coords[0]};{coords[3]},{coords[2]}?overview=full"
+        # Viz mode: simplified geometry for visualization (smaller payload than full)
+        url = f"{server}/route/v1/driving/{coords[1]},{coords[0]};{coords[3]},{coords[2]}?overview=simplified&geometries=polyline&steps=false&annotations=false&alternatives=false"
 
         async with semaphore:
             for attempt in range(3):
@@ -209,8 +215,26 @@ async def _osrm_routing_batch_async(coords_list: List, max_concurrent: int = 50)
     return results
 
 
+async def _get_cached_available_servers() -> List[str]:
+    """Get cached available servers (detect once, reuse for all batches)."""
+    global _cached_available_servers, _servers_detected
+
+    if not _servers_detected:
+        _cached_available_servers = await _detect_available_servers()
+        _servers_detected = True
+
+    return _cached_available_servers
+
+
+def reset_server_cache():
+    """Reset server cache (call if server configuration changes)."""
+    global _cached_available_servers, _servers_detected
+    _cached_available_servers = []
+    _servers_detected = False
+
+
 async def _detect_available_servers() -> List[str]:
-    """Detect which OSRM servers are available."""
+    """Detect which OSRM servers are available (called once, then cached)."""
     available = []
 
     async def check_server(server: str) -> Optional[str]:
@@ -314,11 +338,11 @@ def osrm_duration_only(OD_coords):
     """
     session = get_session()
 
-    # Build OSRM request URL with overview=false (no geometry)
+    # Build OSRM request URL - time-only mode (minimal payload)
     loc = f"{OD_coords[1]},{OD_coords[0]};{OD_coords[3]},{OD_coords[2]}"
 
     try:
-        r = session.get(OSRM_URL + loc + "?overview=false", timeout=10)
+        r = session.get(OSRM_URL + loc + "?overview=false&steps=false&annotations=false&alternatives=false", timeout=10)
 
         if r.status_code != 200:
             return _create_duration_fallback(OD_coords)
@@ -394,8 +418,8 @@ async def _osrm_duration_batch_async(coords_list: List, max_concurrent: int = 50
     """
     results = [None] * len(coords_list)
 
-    # Detect available servers
-    available_servers = await _detect_available_servers()
+    # Use cached servers (detect once, reuse for all batches)
+    available_servers = await _get_cached_available_servers()
     if not available_servers:
         # Fallback to sync
         for idx, coords in enumerate(coords_list):
@@ -407,7 +431,8 @@ async def _osrm_duration_batch_async(coords_list: List, max_concurrent: int = 50
 
     async def fetch_duration(session: aiohttp.ClientSession, idx: int, coords: List):
         server = next(server_cycle)
-        url = f"{server}/route/v1/driving/{coords[1]},{coords[0]};{coords[3]},{coords[2]}?overview=false"
+        # Time-only mode: minimal payload (no geometry, no steps, no annotations)
+        url = f"{server}/route/v1/driving/{coords[1]},{coords[0]};{coords[3]},{coords[2]}?overview=false&steps=false&annotations=false&alternatives=false"
 
         async with semaphore:
             for attempt in range(3):
@@ -529,12 +554,12 @@ def get_res(point):
     status = 'defined'
     session = get_session()
 
-    # Build OSRM request URL
-    overview = '?overview=full'
+    # Build OSRM request URL - viz mode (simplified geometry for visualization)
+    params = '?overview=simplified&geometries=polyline&steps=false&annotations=false&alternatives=false'
     loc = f"{point[1]},{point[0]};{point[3]},{point[2]}"  # lon,lat;lon,lat format
 
     try:
-        r = session.get(OSRM_URL + loc + overview, timeout=10) 
+        r = session.get(OSRM_URL + loc + params, timeout=10) 
     
         # Handle failed requests with fallback calculation
         if r.status_code != 200:

@@ -1,58 +1,35 @@
-# DTUMOS OSRM Multi-Instance Setup
+# DTUMOS OSRM Setup
+#
+# Portable configuration that works on any machine.
+# Uses explicit thread count for reliable performance.
 #
 # Usage:
-#   1. Download Korea OSM data first (see README)
-#   2. docker-compose -f docker-compose.osrm.yml up -d
-#   3. Check health: curl http://localhost:5001/health
-
-x-osrm-common: &osrm-common
-  image: ghcr.io/project-osrm/osrm-backend:v6.0.0
-  restart: unless-stopped
-  volumes:
-    - ${OSRM_DATA_PATH:-../data/osrm}:/data:ro
-  command: >
-    osrm-routed
-    --algorithm ${OSRM_ALGORITHM:-mld}
-    --max-table-size 10000
-    --max-matching-size 1000
-    /data/south-korea-latest.osrm
+#   1. Set OSRM_DATA_PATH in .env (or use default ../data/osrm)
+#   2. docker-compose -f docker/docker-compose.osrm.yml up -d
+#   3. Check: curl http://localhost:5001/table/v1/driving/127.0,37.5;127.1,37.6
+#
+# Scaling:
+#   - Default: 1 instance (works everywhere)
+#   - Scale up: docker-compose up -d --scale osrm=4
+#   - For high-performance setup, see docker-compose.osrm-scaled.yml
 
 services:
-  # OSRM Instance 1
-  osrm-1:
-    <<: *osrm-common
+  osrm:
+    image: ghcr.io/project-osrm/osrm-backend:v6.0.0
     container_name: dtumos-osrm-1
+    restart: unless-stopped
     ports:
       - "5001:5000"
-
-  # OSRM Instance 2
-  osrm-2:
-    <<: *osrm-common
-    container_name: dtumos-osrm-2
-    ports:
-      - "5002:5000"
-
-  # OSRM Instance 3
-  osrm-3:
-    <<: *osrm-common
-    container_name: dtumos-osrm-3
-    ports:
-      - "5003:5000"
-
-  # OSRM Instance 4
-  osrm-4:
-    <<: *osrm-common
-    container_name: dtumos-osrm-4
-    ports:
-      - "5004:5000"
-
-# For shared memory mode (advanced):
-# 1. Run osrm-datastore separately to load data into shared memory
-# 2. Use --shared-memory flag instead of file path
-#
-# Example:
-#   docker run -v ./data/osrm:/data --ipc=host osrm/osrm-backend \
-#     osrm-datastore /data/south-korea-latest.osrm
-#
-#   Then change command to:
-#     osrm-routed --algorithm mld --shared-memory --max-table-size 10000
+    volumes:
+      - ${OSRM_DATA_PATH:-../data/osrm}:/data:ro
+    command: >
+      osrm-routed
+      --algorithm ${OSRM_ALGORITHM:-mld}
+      --threads ${OSRM_THREADS:-4}
+      --max-table-size 10000
+      --max-matching-size 1000
+      /data/${OSRM_DATA_FILE:-south-korea-latest.osrm}
+    deploy:
+      resources:
+        limits:
+          memory: 4G

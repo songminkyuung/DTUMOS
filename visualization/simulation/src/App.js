@@ -46,6 +46,7 @@ const App = () => {
   const [time, setTime] = useState(0);
   const [isPlaying, setIsPlaying] = useState(true);
   const [mapConfig, setMapConfig] = useState({});
+  const [showReport, setShowReport] = useState(true);
   const [data, setData] = useState({
     DRIVER_TRIP: [],
     DRIVER_MARKER: [],
@@ -150,15 +151,17 @@ const App = () => {
         <>
           {activeTab === 'simulation' && (
             <div className='simulation-view'>
-              <Trip
-                data={data}
-                minTime={minTime}
-                maxTime={maxTime}
-                time={time}
-                setTime={setTime}
-                isPlaying={isPlaying}
-                mapConfig={mapConfig}
-              />
+              <div style={{ flex: showReport ? '9 0 0' : '1 0 0', position: 'relative', width: '100%' }}>
+                <Trip
+                  data={data}
+                  minTime={minTime}
+                  maxTime={maxTime}
+                  time={time}
+                  setTime={setTime}
+                  isPlaying={isPlaying}
+                  mapConfig={mapConfig}
+                />
+              </div>
               <div className="slider-controls">
                 <button
                   className="pause-btn"
@@ -175,13 +178,44 @@ const App = () => {
                   onChange={SliderChange}
                 />
               </div>
-              <Report
-                data={data}
-                minTime={minTime}
-                maxTime={maxTime}
-                time={time}
-                setTime={setTime}
-              />
+
+              {/* Report 토글 버튼 */}
+              <button
+                className="report-toggle-btn"
+                onClick={() => setShowReport(!showReport)}
+                style={{
+                  position: 'absolute',
+                  top: '10px',
+                  right: showReport ? '410px' : '10px',
+                  zIndex: 200,
+                  background: 'rgba(0,0,0,0.7)',
+                  color: '#fff',
+                  border: 'none',
+                  borderRadius: '4px',
+                  padding: '8px 12px',
+                  cursor: 'pointer',
+                  fontSize: '12px',
+                  transition: 'right 0.3s ease',
+                }}
+              >
+                {showReport ? '▶ Hide Report' : '◀ Show Report'}
+              </button>
+
+              {/* Report 사이드바 */}
+              <div style={{
+                transition: 'transform 0.3s ease, opacity 0.3s ease',
+                transform: showReport ? 'translateX(0)' : 'translateX(100%)',
+                opacity: showReport ? 1 : 0,
+                pointerEvents: showReport ? 'auto' : 'none',
+              }}>
+                <Report
+                  data={data}
+                  minTime={minTime}
+                  maxTime={maxTime}
+                  time={time}
+                  setTime={setTime}
+                />
+              </div>
             </div>
           )}
 
