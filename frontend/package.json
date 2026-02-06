@@ -10,10 +10,13 @@
     "@deck.gl/react": "^8.9.0",
     "@emotion/react": "^11.11.0",
     "@emotion/styled": "^11.11.0",
+    "@flowmap.gl/data": "^8.0.2",
+    "@flowmap.gl/layers": "^8.0.2",
     "@mui/material": "^5.14.0",
     "@sgratzl/chartjs-chart-boxplot": "^4.4.5",
     "axios": "^1.6.0",
     "chart.js": "^4.4.0",
+    "h3-js": "^4.4.0",
     "mapbox-gl": "^2.15.0",
     "react": "^18.2.0",
     "react-chartjs-2": "^5.2.0",
@@ -27,11 +30,12 @@
     "workbox-strategies": "^7.0.0"
   },
   "devDependencies": {
+    "react-app-rewired": "^2.2.1",
     "react-scripts": "5.0.1"
   },
   "scripts": {
-    "start": "react-scripts start",
-    "build": "react-scripts build"
+    "start": "react-app-rewired start",
+    "build": "react-app-rewired build"
   },
   "browserslist": {
     "production": [

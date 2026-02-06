@@ -12,7 +12,7 @@ base_configs = {
     'time_range': [0, 1440],            # Simulation time range in minutes (0~1440)
     'fail_time': 10,                     # Passenger failure timeout in minutes
     'add_board_time': 0.2,              # Boarding additional time in minutes
-    'add_disembark_time': 0.2,          # Alighting additional time in minutes
+    'add_alight_time': 0.2,             # Alighting additional time in minutes
     'matrix_mode': 'street_distance',    # Distance calculation method
     'base_date': None,                   # Base date for simulation (e.g., '2024-04-18')
     'dispatch_mode': 'in_order',         # Dispatch algorithm mode

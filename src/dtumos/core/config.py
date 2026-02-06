@@ -170,7 +170,7 @@ class SimulationConfig(BaseModel):
             "additional_path": self.scenario_name,
             "fail_time": self.dispatch.fail_time,
             "add_board_time": self.dispatch.board_time,
-            "add_disembark_time": self.dispatch.alight_time,
+            "add_alight_time": self.dispatch.alight_time,
             "matrix_mode": self.dispatch.matrix_mode,
             "dispatch_mode": self.dispatch.mode,
             "filter_out_of_region": False,

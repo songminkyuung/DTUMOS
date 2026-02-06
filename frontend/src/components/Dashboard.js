@@ -1,4 +1,5 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
+import Slider from '@mui/material/Slider';
 import {
   Chart as ChartJS,
   CategoryScale,
@@ -13,6 +14,8 @@ import {
 } from 'chart.js';
 import { BoxPlotController, BoxAndWiskers } from '@sgratzl/chartjs-chart-boxplot';
 import { Bar, Chart } from 'react-chartjs-2';  // Chart used for boxplot
+import { latLngToCell, cellToLatLng } from 'h3-js';
+import SpatialMap from './SpatialMap';
 import '../css/dashboard.css';
 
 // Register Chart.js components
@@ -37,6 +40,20 @@ const BIN_OPTIONS = [
   { value: 180, label: '3 hours' },
 ];
 
+const SPATIAL_METRICS = [
+  { value: 'demand', label: 'Demand' },
+  { value: 'failureRate', label: 'Failure Rate' },
+  { value: 'avgWaitTime', label: 'Avg Wait' },
+  { value: 'odFlow', label: 'O-D Flow' },
+];
+
+const H3_OPTIONS = [
+  { value: 7, label: '7' },
+  { value: 8, label: '8' },
+  { value: 9, label: '9' },
+  { value: 10, label: '10' },
+];
+
 const minutesToLabel = (mins) => {
   const h = Math.floor(mins / 60);
   const m = mins % 60;
@@ -57,9 +74,29 @@ const Stat = ({ value, label, color }) => (
   </div>
 );
 
-const Dashboard = ({ data, minTime, maxTime }) => {
+const Dashboard = ({ data, minTime, maxTime, mapConfig }) => {
   const [activeSection, setActiveSection] = useState('service');
   const [binSize, setBinSize] = useState(60);
+  const [spatialMetric, setSpatialMetric] = useState('demand');
+  const [h3Resolution, setH3Resolution] = useState(9);
+  const [spatialTimeRange, setSpatialTimeRange] = useState([minTime, maxTime]);
+  const [flowConfig, setFlowConfig] = useState({
+    opacity: 1.0,
+    maxTopFlowsDisplayNum: 200,
+    minFlowCount: 1,
+    clusteringEnabled: true,
+    clusteringAuto: true,
+    clusteringLevel: 10,
+    fadeEnabled: true,
+    fadeAmount: 50,
+    locationTotalsEnabled: true,
+  });
+  const [spatialScale, setSpatialScale] = useState('linear');
+
+  // Sync range when simulation time range changes
+  useEffect(() => {
+    setSpatialTimeRange([minTime, maxTime]);
+  }, [minTime, maxTime]);
 
   const processedData = useMemo(() => {
     if (!data.RESULT || data.RESULT.length === 0) return null;
@@ -223,6 +260,126 @@ const Dashboard = ({ data, minTime, maxTime }) => {
       },
     };
   }, [data.RESULT, data.PASSENGER_MARKER, data.DRIVER_TRIP, binSize]);
+
+  // --- Spatial analysis data (separate memo for performance) ---
+  const spatialData = useMemo(() => {
+    const passengers = data.PASSENGER_MARKER || [];
+    if (passengers.length === 0) return { hexData: [], flowmapData: { locations: [], flows: [] }, stats: {} };
+
+    // Filter by time range
+    let filtered = passengers;
+    const isFullRange = spatialTimeRange[0] <= minTime && spatialTimeRange[1] >= maxTime;
+    if (!isFullRange) {
+      filtered = passengers.filter(p => {
+        const t = p.timestamp?.[0];
+        return t != null && t >= spatialTimeRange[0] && t <= spatialTimeRange[1];
+      });
+    }
+
+    // H3 aggregation by origin cell
+    const cells = {};
+    filtered.forEach(p => {
+      if (!p.location) return;
+      const [lon, lat] = p.location;
+      try {
+        const h3 = latLngToCell(lat, lon, h3Resolution);
+        if (!cells[h3]) cells[h3] = { total: 0, failed: 0, waitTimes: [] };
+        cells[h3].total++;
+        if (p.status === 0) cells[h3].failed++;
+        if (p.status === 1 && p.timestamp?.[1] != null) {
+          cells[h3].waitTimes.push(p.timestamp[1] - p.timestamp[0]);
+        }
+      } catch (e) { /* skip invalid coords */ }
+    });
+
+    const hexData = Object.entries(cells).map(([h3Index, d]) => ({
+      h3Index,
+      count: d.total,
+      failureRate: d.total > 0 ? d.failed / d.total * 100 : 0,
+      avgWaitTime: d.waitTimes.length > 0
+        ? d.waitTimes.reduce((a, b) => a + b, 0) / d.waitTimes.length : 0,
+    }));
+
+    // OD flow - build flowmap data (locations + flows for flowmap.gl)
+    // Primary: PASSENGER_MARKER with destination field
+    // Fallback: DRIVER_TRIP (board=1) trip[0] → trip[-1]
+    const odPairs = {};
+    const locationSet = {};
+
+    const hasDestination = filtered.some(p => p.destination);
+    if (hasDestination) {
+      filtered.forEach(p => {
+        if (!p.destination || p.status !== 1) return;
+        const [oLon, oLat] = p.location;
+        const [dLon, dLat] = p.destination;
+        try {
+          const oH3 = latLngToCell(oLat, oLon, h3Resolution);
+          const dH3 = latLngToCell(dLat, dLon, h3Resolution);
+          if (oH3 === dH3) return;
+          locationSet[oH3] = true;
+          locationSet[dH3] = true;
+          const key = `${oH3}_${dH3}`;
+          if (!odPairs[key]) odPairs[key] = { origin: oH3, dest: dH3, count: 0 };
+          odPairs[key].count++;
+        } catch (e) {}
+      });
+    } else {
+      // Fallback: extract OD from DRIVER_TRIP occupied legs
+      const trips = (data.DRIVER_TRIP || []).filter(t => t.board === 1 && t.trip?.length >= 2);
+      const timeFiltered = isFullRange ? trips : trips.filter(t => {
+        const ts = t.timestamp?.[0];
+        return ts != null && ts >= spatialTimeRange[0] && ts <= spatialTimeRange[1];
+      });
+      timeFiltered.forEach(t => {
+        const [oLon, oLat] = t.trip[0];
+        const [dLon, dLat] = t.trip[t.trip.length - 1];
+        try {
+          const oH3 = latLngToCell(oLat, oLon, h3Resolution);
+          const dH3 = latLngToCell(dLat, dLon, h3Resolution);
+          if (oH3 === dH3) return;
+          locationSet[oH3] = true;
+          locationSet[dH3] = true;
+          const key = `${oH3}_${dH3}`;
+          if (!odPairs[key]) odPairs[key] = { origin: oH3, dest: dH3, count: 0 };
+          odPairs[key].count++;
+        } catch (e) {}
+      });
+    }
+
+    const flowLocations = Object.keys(locationSet).map(h3 => {
+      const [lat, lon] = cellToLatLng(h3);
+      return { id: h3, lat, lon, name: h3.slice(-4) };
+    });
+    const flows = Object.values(odPairs);
+    const flowmapData = { locations: flowLocations, flows };
+
+    // Summary stats
+    const totalFailed = filtered.filter(p => p.status === 0).length;
+    const maxCount = hexData.length > 0 ? Math.max(...hexData.map(h => h.count)) : 0;
+    const maxFailRate = hexData.length > 0 ? Math.max(...hexData.map(h => h.failureRate)) : 0;
+    const maxWait = hexData.length > 0 ? Math.max(...hexData.map(h => h.avgWaitTime)) : 0;
+    const cellsWithFail = hexData.filter(h => h.failureRate > 0).length;
+
+    const topFlow = flows.length > 0
+      ? Math.max(...flows.map(f => f.count)) : 0;
+
+    return {
+      hexData,
+      flowmapData,
+      stats: {
+        totalRequests: filtered.length,
+        totalFailed,
+        cellCount: hexData.length,
+        maxCount,
+        maxFailRate: maxFailRate.toFixed(1),
+        maxWait: maxWait.toFixed(1),
+        cellsWithFail,
+        odPairs: flows.length,
+        topFlow,
+        locationCount: flowLocations.length,
+      },
+    };
+  }, [data.PASSENGER_MARKER, data.DRIVER_TRIP, h3Resolution, spatialTimeRange, minTime, maxTime]);
 
   if (!processedData) {
     return (
@@ -427,45 +584,49 @@ const Dashboard = ({ data, minTime, maxTime }) => {
 
   return (
     <div className="dashboard-container">
-      {/* Summary Cards */}
-      <div className="summary-cards">
-        <div className="summary-card">
-          <div className="card-value">{summary.totalRequests}</div>
-          <div className="card-label">Total Requests</div>
-        </div>
-        <div className="summary-card">
-          <div className="card-value">{summary.serviceRate}%</div>
-          <div className="card-label">Service Rate</div>
-        </div>
-        <div className="summary-card">
-          <div className="card-value">{summary.avgWait} min</div>
-          <div className="card-label">Avg Wait Time</div>
-        </div>
-        <div className="summary-card">
-          <div className="card-value">{summary.totalFailures}</div>
-          <div className="card-label">Total Failures</div>
-        </div>
-      </div>
-
       {/* Section Tabs + Time Interval Selector */}
       <div className="section-tabs">
         <button className={`section-tab ${activeSection === 'service' ? 'active' : ''}`}
           onClick={() => setActiveSection('service')}>Service Level</button>
         <button className={`section-tab ${activeSection === 'fleet' ? 'active' : ''}`}
           onClick={() => setActiveSection('fleet')}>Fleet Operation</button>
-        <div className="bin-selector">
-          {BIN_OPTIONS.map(opt => (
-            <button key={opt.value}
-              className={`bin-btn ${binSize === opt.value ? 'active' : ''}`}
-              onClick={() => setBinSize(opt.value)}>{opt.label}</button>
-          ))}
-        </div>
+        <button className={`section-tab ${activeSection === 'spatial' ? 'active' : ''}`}
+          onClick={() => setActiveSection('spatial')}>Spatial Analysis</button>
+        {activeSection !== 'spatial' && (
+          <div className="bin-selector">
+            {BIN_OPTIONS.map(opt => (
+              <button key={opt.value}
+                className={`bin-btn ${binSize === opt.value ? 'active' : ''}`}
+                onClick={() => setBinSize(opt.value)}>{opt.label}</button>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Charts */}
       <div className="charts-grid">
         {activeSection === 'service' && (
           <>
+            {/* Summary Cards */}
+            <div className="summary-cards full-width">
+              <div className="summary-card">
+                <div className="card-value">{summary.totalRequests}</div>
+                <div className="card-label">Total Requests</div>
+              </div>
+              <div className="summary-card">
+                <div className="card-value">{summary.serviceRate}%</div>
+                <div className="card-label">Service Rate</div>
+              </div>
+              <div className="summary-card">
+                <div className="card-value">{summary.avgWait} min</div>
+                <div className="card-label">Avg Wait Time</div>
+              </div>
+              <div className="summary-card">
+                <div className="card-value">{summary.totalFailures}</div>
+                <div className="card-label">Total Failures</div>
+              </div>
+            </div>
+
             {/* Requests & Failures */}
             <div className="chart-card full-width">
               <h3>Requests & Failures</h3>
@@ -635,6 +796,149 @@ const Dashboard = ({ data, minTime, maxTime }) => {
                   <Stat value={vehicleCount} label="Active Vehicles" />
                   <Stat value={`${summary.deadMileageRatio}%`} label="Dead Mileage" color="#ff1493" />
                   <Stat value={`${(100 - parseFloat(summary.deadMileageRatio)).toFixed(1)}%`} label="Productive" color="#00c8ff" />
+                </div>
+              </div>
+            </div>
+          </>
+        )}
+
+        {activeSection === 'spatial' && (
+          <>
+            {/* Spatial Controls */}
+            <div className="chart-card full-width spatial-controls-card">
+              <div className="spatial-controls">
+                <div className="spatial-control-group">
+                  <span className="control-label">Metric</span>
+                  <div className="btn-group">
+                    {SPATIAL_METRICS.map(m => (
+                      <button key={m.value}
+                        className={`bin-btn ${spatialMetric === m.value ? 'active' : ''}`}
+                        onClick={() => setSpatialMetric(m.value)}>{m.label}</button>
+                    ))}
+                  </div>
+                </div>
+                <div className="spatial-control-group">
+                  <span className="control-label">H3 Res</span>
+                  <div className="btn-group">
+                    {H3_OPTIONS.map(o => (
+                      <button key={o.value}
+                        className={`bin-btn ${h3Resolution === o.value ? 'active' : ''}`}
+                        onClick={() => setH3Resolution(o.value)}>{o.label}</button>
+                    ))}
+                  </div>
+                </div>
+                {spatialMetric !== 'odFlow' && (
+                  <div className="spatial-control-group">
+                    <span className="control-label">Scale</span>
+                    <div className="btn-group">
+                      <button className={`bin-btn ${spatialScale === 'linear' ? 'active' : ''}`}
+                        onClick={() => setSpatialScale('linear')}>Linear</button>
+                      <button className={`bin-btn ${spatialScale === 'log' ? 'active' : ''}`}
+                        onClick={() => setSpatialScale('log')}>Log</button>
+                    </div>
+                  </div>
+                )}
+                <div className="spatial-control-group spatial-time-group">
+                  <span className="control-label">Time</span>
+                  <span className="time-range-label">
+                    {minutesToLabel(spatialTimeRange[0])} – {minutesToLabel(spatialTimeRange[1])}
+                  </span>
+                  <button className="bin-btn"
+                    onClick={() => {
+                      const w = spatialTimeRange[1] - spatialTimeRange[0];
+                      const s = Math.max(minTime, spatialTimeRange[0] - 10);
+                      setSpatialTimeRange([s, s + w]);
+                    }}
+                    disabled={spatialTimeRange[0] <= minTime}
+                    style={{ padding: '6px 8px', fontSize: 11 }}>{'\u25C0'}</button>
+                  <div className="time-slider-wrap">
+                    <Slider
+                      value={spatialTimeRange}
+                      onChange={(_, val) => setSpatialTimeRange(val)}
+                      min={minTime}
+                      max={maxTime}
+                      step={10}
+                      valueLabelDisplay="auto"
+                      valueLabelFormat={minutesToLabel}
+                      disableSwap
+                      sx={{
+                        color: '#00d4ff',
+                        '& .MuiSlider-rail': { background: 'rgba(255,255,255,0.15)', height: 4 },
+                        '& .MuiSlider-track': { height: 4, cursor: 'grab' },
+                        '& .MuiSlider-thumb': { width: 14, height: 14, background: '#fff' },
+                        '& .MuiSlider-valueLabel': {
+                          background: 'rgba(0,0,0,0.8)', fontSize: 11, borderRadius: '4px',
+                        },
+                      }}
+                    />
+                  </div>
+                  <button className="bin-btn"
+                    onClick={() => {
+                      const w = spatialTimeRange[1] - spatialTimeRange[0];
+                      const e = Math.min(maxTime, spatialTimeRange[1] + 10);
+                      setSpatialTimeRange([e - w, e]);
+                    }}
+                    disabled={spatialTimeRange[1] >= maxTime}
+                    style={{ padding: '6px 8px', fontSize: 11 }}>{'\u25B6'}</button>
+                  <button className="bin-btn"
+                    onClick={() => setSpatialTimeRange([minTime, maxTime])}
+                    style={{ marginLeft: 4, fontSize: 11 }}>Reset</button>
+                </div>
+              </div>
+            </div>
+
+            {/* Map + Summary */}
+            <div className="chart-card full-width spatial-map-card">
+              <div className="chart-with-summary">
+                <div className="chart-main">
+                  <div className="spatial-map-wrapper">
+                    {mapConfig?.MAPBOX_TOKEN ? (
+                      <SpatialMap
+                        hexData={spatialData.hexData}
+                        flowmapData={spatialData.flowmapData}
+                        metric={spatialMetric}
+                        mapConfig={mapConfig}
+                        flowConfig={flowConfig}
+                        onFlowConfigChange={setFlowConfig}
+                        colorScale={spatialScale}
+                      />
+                    ) : (
+                      <div className="dashboard-empty" style={{ height: '100%' }}>
+                        <h2>Mapbox Token Required</h2>
+                        <p>Set MAPBOX_TOKEN in .env to enable spatial analysis</p>
+                      </div>
+                    )}
+                  </div>
+                </div>
+                <div className="chart-summary-panel">
+                  {spatialMetric === 'demand' && (
+                    <>
+                      <Stat value={spatialData.stats.totalRequests} label="Requests" />
+                      <Stat value={spatialData.stats.cellCount} label="H3 Cells" />
+                      <Stat value={spatialData.stats.maxCount} label="Max / Cell" color="#ff4444" />
+                    </>
+                  )}
+                  {spatialMetric === 'failureRate' && (
+                    <>
+                      <Stat value={spatialData.stats.totalFailed} label="Total Failed" color="#ff6384" />
+                      <Stat value={`${spatialData.stats.maxFailRate}%`} label="Max Rate" color="#ff4444" />
+                      <Stat value={spatialData.stats.cellsWithFail} label="Cells w/ Fail" />
+                    </>
+                  )}
+                  {spatialMetric === 'avgWaitTime' && (
+                    <>
+                      <Stat value={spatialData.stats.totalRequests} label="Requests" />
+                      <Stat value={`${spatialData.stats.maxWait} min`} label="Max Wait" color="#ff4444" />
+                      <Stat value={spatialData.stats.cellCount} label="H3 Cells" />
+                    </>
+                  )}
+                  {spatialMetric === 'odFlow' && (
+                    <>
+                      <Stat value={spatialData.stats.locationCount} label="Locations" />
+                      <Stat value={spatialData.stats.odPairs} label="O-D Pairs" />
+                      <Stat value={spatialData.stats.topFlow} label="Top Flow" color="#00c8ff" />
+                    </>
+                  )}
                 </div>
               </div>
             </div>

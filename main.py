@@ -50,7 +50,7 @@ def build_simul_configs():
     configs['time_range'] = [cfg.TIME_RANGE_START, cfg.TIME_RANGE_END]
     configs['matrix_mode'] = cfg.MATRIX_MODE
     configs['add_board_time'] = cfg.ADD_BOARD_TIME
-    configs['add_disembark_time'] = cfg.ADD_DISEMBARK_TIME
+    configs['add_alight_time'] = cfg.ADD_ALIGHT_TIME
     configs['fast_routing'] = cfg.FAST_ROUTING
     configs['viz_ratio'] = cfg.VIZ_RATIO
     configs['viz_layer_mode'] = cfg.VIZ_LAYER_MODE

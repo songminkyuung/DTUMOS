@@ -151,7 +151,7 @@ class SimulatorAgent:
             'matrix_mode': 'street_distance',
             'fast_routing': config.get('fast_routing', True),
             'add_board_time': 0.2,
-            'add_disembark_time': 0.2,
+            'add_alight_time': 0.2,
         })
 
         taxis = config.get('taxis', 100)

@@ -6,9 +6,9 @@ import '../css/navigation.css';
  */
 const Navigation = ({ activeTab, setActiveTab }) => {
   const tabs = [
+    { id: 'agent', label: 'Agent', icon: '*' },
     { id: 'simulation', label: 'Simulation', icon: '>' },
     { id: 'dashboard', label: 'Dashboard', icon: '#' },
-    { id: 'agent', label: 'Agent', icon: '*' },
   ];
 
   return (

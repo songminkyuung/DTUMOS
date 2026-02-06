@@ -39,13 +39,15 @@ RANDOM_SEED = 42         # 재현성을 위한 난수 시드
 # ratios 길이가 구간 수와 다르면 자동으로 interpolate됨
 FLEET_SCHEDULE = None
 
-# =========== SIMULATION SETTINGS ===========
+# =========== DISPATCH SETTINGS ===========
 DISPATCH_MODE = 'in_order'       # 'in_order' | 'ortools'
 MATRIX_MODE = 'street_distance'  # 'haversine_distance' | 'street_distance' | 'ETA'
 FAST_ROUTING = False              # True: 직선 경로, False: 도로망 경로
 
-ADD_BOARD_TIME = 0.2      # 승차 추가 시간 (분)
-ADD_DISEMBARK_TIME = 0.2  # 하차 추가 시간 (분)
+# =========== SERVICE SETTINGS ===========
+# 승객 승하차 시 추가되는 정차 시간 (분)
+ADD_BOARD_TIME = 0.2      # 승차 정차 시간 (분)
+ADD_ALIGHT_TIME = 0.2     # 하차 정차 시간 (분)
 
 # =========== REGION SETTINGS ===========
 TARGET_REGION = 'Seongnam, South Korea'

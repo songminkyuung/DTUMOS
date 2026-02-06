@@ -28,7 +28,10 @@
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
   gap: 20px;
-  margin-bottom: 30px;
+}
+
+.summary-cards.full-width {
+  grid-column: 1 / -1;
 }
 
 .summary-card {
@@ -263,6 +266,139 @@
 
 .gauge-dot.req-fail {
   background: rgba(255, 99, 132, 0.85);
+}
+
+/* Spatial Analysis */
+.spatial-controls-card {
+  padding: 16px 20px;
+}
+
+.spatial-controls {
+  display: flex;
+  gap: 24px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.spatial-control-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.control-label {
+  font-size: 12px;
+  color: #777;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  white-space: nowrap;
+}
+
+.btn-group {
+  display: flex;
+  gap: 4px;
+}
+
+/* Spatial time range slider */
+.spatial-time-group {
+  flex: 1;
+  min-width: 200px;
+}
+
+.time-slider-wrap {
+  flex: 1;
+  min-width: 120px;
+  padding: 0 8px;
+}
+
+.time-range-label {
+  font-size: 12px;
+  color: #00d4ff;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.spatial-map-card {
+  padding: 0;
+  overflow: hidden;
+}
+
+.spatial-map-card .chart-with-summary {
+  /* navbar 50 + padding 20 + tabs 50 + controls ~60 + grid-gap 20×2 + bottom padding 20 ≈ 240 */
+  height: calc(100vh - 240px);
+  min-height: 400px;
+}
+
+.spatial-map-card .chart-main {
+  position: relative;
+}
+
+.spatial-map-wrapper {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+}
+
+.spatial-map-card .chart-summary-panel {
+  padding: 20px 20px 20px 20px;
+}
+
+/* Map Legend */
+.map-legend {
+  position: absolute;
+  bottom: 20px;
+  left: 20px;
+  background: rgba(0, 0, 0, 0.75);
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  padding: 12px 16px;
+  z-index: 10;
+  min-width: 140px;
+}
+
+.legend-title {
+  font-size: 11px;
+  color: #aaa;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  margin-bottom: 8px;
+}
+
+.legend-gradient {
+  height: 8px;
+  border-radius: 4px;
+  margin-bottom: 4px;
+}
+
+.legend-labels {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  color: #ccc;
+}
+
+.legend-arc-items {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.legend-arc-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: #ccc;
+}
+
+.legend-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex-shrink: 0;
 }
 
 /* Scrollbar */

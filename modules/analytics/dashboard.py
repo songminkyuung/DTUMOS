@@ -210,6 +210,7 @@ def launch_visualization(mode='dev', open_browser=True):
     if mode == 'dev':
         # Find npm executable (npm.cmd on Windows, npm on Unix)
         import shutil
+        import socket
         npm_cmd = shutil.which('npm')
         if npm_cmd is None:
             print("[WARN] npm not found, falling back to simple HTTP server")
@@ -221,19 +222,32 @@ def launch_visualization(mode='dev', open_browser=True):
             print("[INFO] Installing dependencies (npm install)...")
             subprocess.run([npm_cmd, 'install'], cwd=viz_dir, check=True)
 
+        # Find a free port starting from 3000
+        port = 3000
+        while port < 3010:
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+                if s.connect_ex(('localhost', port)) != 0:
+                    break
+            port += 1
+
+        env = os.environ.copy()
+        env['PORT'] = str(port)
+
         # Start dev server
-        print("[INFO] Starting React dev server...")
+        print(f"[INFO] Starting React dev server on port {port}...")
         if open_browser:
             if os.name == 'nt':
-                subprocess.Popen([npm_cmd, 'start'], cwd=viz_dir,
+                subprocess.Popen([npm_cmd, 'start'], cwd=viz_dir, env=env,
                                creationflags=subprocess.CREATE_NEW_CONSOLE)
             else:
-                subprocess.Popen([npm_cmd, 'start'], cwd=viz_dir)
+                subprocess.Popen([npm_cmd, 'start'], cwd=viz_dir, env=env,
+                               stdin=subprocess.DEVNULL)
         else:
-            subprocess.Popen([npm_cmd, 'start'], cwd=viz_dir,
+            subprocess.Popen([npm_cmd, 'start'], cwd=viz_dir, env=env,
+                           stdin=subprocess.DEVNULL,
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
-        print("[INFO] React dev server starting at http://localhost:3000")
+        print(f"[INFO] React dev server starting at http://localhost:{port}")
 
     elif mode == 'serve':
         return serve_visualization(3000, open_browser)

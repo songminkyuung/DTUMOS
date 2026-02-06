@@ -470,7 +470,7 @@ async def call_tool(name: str, arguments: dict[str, Any]) -> list[TextContent]:
 
 
 async def _run_simulation(args: dict) -> list[TextContent]:
-    """Run a simulation with given parameters."""
+    """Run a simulation with given parameters using shared core functions."""
     import warnings
     warnings.filterwarnings('ignore')
 
@@ -488,148 +488,27 @@ async def _run_simulation(args: dict) -> list[TextContent]:
     fast_routing = args.get("fast_routing", False)
 
     try:
-        import pandas as pd
-        from modules.engine.simulator import Simulator
-        from modules.engine.config_manager import base_configs
-        from modules.analytics.dashboard import generate_simulation_result_json, sync_to_npm
-
-        # Build config
-        configs = base_configs.copy()
-        configs['target_region'] = region
-        configs['base_date'] = '2024-04-18'
-        configs['relocation_region'] = city or 'seongnam'
-        configs['additional_path'] = 'scenario_base'
-        configs['dispatch_mode'] = dispatch_mode
-        configs['time_range'] = [time_start, time_end]
-        configs['matrix_mode'] = 'street_distance'
-        configs['fast_routing'] = fast_routing
-        configs['add_board_time'] = 0.2
-        configs['add_disembark_time'] = 0.2
-
-        # Load data - use cached if city specified
-        if city:
-            # Use cached data (fast path)
-            from dtumos.data import DataManager
-
-            dm = DataManager(city)
-            if not dm.demand_path.exists() or not dm.vehicles_path.exists():
-                return [TextContent(type="text", text=json.dumps({
-                    "error": f"Cached data not found for city '{city}'. Run prepare_city_data first."
-                }, indent=2))]
-
-            # Load cached demand
-            demand_df = pd.read_csv(dm.demand_path)
-            demand_df = demand_df[
-                (demand_df['request_time'] >= time_start) &
-                (demand_df['request_time'] < time_end)
-            ].reset_index(drop=True)
-
-            # Convert to simulator format
-            passengers = pd.DataFrame({
-                'ID': demand_df['id'].values,
-                'ride_time': demand_df['request_time'].values,
-                'dispatch_time': 0,
-                'ride_lat': demand_df['origin_lat'].values,
-                'ride_lon': demand_df['origin_lon'].values,
-                'alight_lat': demand_df['dest_lat'].values,
-                'alight_lon': demand_df['dest_lon'].values,
-                'taxi_type': 0,
-                'type': 0,
-            })
-
-            # Load cached vehicles
-            vehicle_df = pd.read_csv(dm.vehicles_path)
-            if taxis < len(vehicle_df):
-                vehicle_df = vehicle_df.head(taxis).reset_index(drop=True)
-
-            vehicles = pd.DataFrame({
-                'vehicle_id': vehicle_df['id'].values,
-                'work_start': vehicle_df['work_start'].values,
-                'work_end': vehicle_df['work_end'].values,
-                'temporary_stopTime': 0,
-                'taxi_type': 0,
-                'lat': vehicle_df['lat'].values,
-                'lon': vehicle_df['lon'].values,
-                'cartype': 0,
-            })
-        else:
-            # Legacy preprocessing (slow path)
-            from modules.preprocess.passenger_preprocessor import preprocess_passengers
-            from modules.preprocess.vehicle_preprocessor import preprocess_vehicles
-            from modules.preprocess.data_preprocessor import get_preprocessed_data
-
-            raw_data_path = "data/etc/Seongnam_Taxi_20240418.csv"
-            boundary_path = "data/etc/seongnam_boundary.geojson"
-            agents_output_dir = "./data/agents"
-
-            passenger_df, sgn_union = preprocess_passengers(
-                raw_data_path=raw_data_path,
-                boundary_path=boundary_path,
-                base_date='2024-04-18',
-                start_min=time_start,
-                end_min=time_end,
-                output_dir=agents_output_dir
-            )
-
-            vehicle_df = preprocess_vehicles(
-                sgn_union=sgn_union,
-                n_total=taxis,
-                start_min=time_start,
-                end_min=time_end,
-                fleet_schedule=None,  # Use uniform schedule
-                seed=42,
-                output_dir=agents_output_dir
-            )
-
-            passengers = pd.read_csv(f'{agents_output_dir}/passenger/passenger_data.csv')
-            vehicles = pd.read_csv(f'{agents_output_dir}/vehicle/vehicle_data.csv')
-
-            if taxis < len(vehicles):
-                vehicles = vehicles.head(taxis).reset_index(drop=True)
-
-            passengers, vehicles = get_preprocessed_data(passengers, vehicles, configs)
-
-        # Run simulation
-        simulator = Simulator(passengers=passengers, vehicles=vehicles, configs=configs)
-        simulator.run()
-
-        save_path = configs['save_path']
-        simulation_id = os.path.basename(save_path)
-
-        # Generate result JSON
-        passengers_j = pd.read_json(os.path.join(save_path, 'passenger_marker.json'))
-        trip_j = pd.read_json(os.path.join(save_path, 'trip.json'))
-        records_csv = pd.read_csv(os.path.join(save_path, 'record.csv'))
-
-        result = generate_simulation_result_json(
-            passengers_j, trip_j, records_csv,
-            time_range=configs['time_range']
+        from dtumos.core.simulation import (
+            build_simulation_configs,
+            load_simulation_data,
+            run_simulation_core,
+            postprocess_results,
         )
-        result = result.fillna(value=pd.NA).replace({pd.NA: None})
-        result.to_json(os.path.join(save_path, 'result.json'), orient='records', default_handler=str)
 
-        # Get summary
-        total_passengers = len(passengers)
-        failed = records_csv['fail_passenger_cnt'].iloc[-1] if not records_csv.empty else 0
-        success_rate = ((total_passengers - failed) / total_passengers * 100) if total_passengers > 0 else 0
+        configs = build_simulation_configs(
+            city=city, region=region, taxis=taxis,
+            time_start=time_start, time_end=time_end,
+            dispatch_mode=dispatch_mode, algorithm_name=algorithm_name,
+            fast_routing=fast_routing,
+        )
 
-        summary = {
-            "simulation_id": simulation_id,
-            "status": "completed",
-            "parameters": {
-                "taxis": taxis,
-                "time_range": f"{time_start//60:02d}:00 - {time_end//60:02d}:00",
-                "dispatch_mode": dispatch_mode,
-                "fast_routing": fast_routing
-            },
-            "results": {
-                "total_passengers": total_passengers,
-                "served_passengers": total_passengers - failed,
-                "failed_passengers": int(failed),
-                "success_rate": f"{success_rate:.1f}%"
-            },
-            "output_path": save_path
-        }
+        passengers, vehicles = load_simulation_data(
+            configs, city=city, taxis=taxis,
+            time_start=time_start, time_end=time_end,
+        )
+
+        result = run_simulation_core(passengers, vehicles, configs)
+        summary = postprocess_results(result["save_path"], configs)
 
         return [TextContent(type="text", text=json.dumps(summary, indent=2, ensure_ascii=False))]
 

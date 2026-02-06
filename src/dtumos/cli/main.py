@@ -89,7 +89,7 @@ def run(region, city, taxis, time, dispatch, matrix, date, scenario, fast_routin
     configs['fast_routing'] = fast_routing
     configs['viz_ratio'] = viz_ratio
     configs['add_board_time'] = 0.2
-    configs['add_disembark_time'] = 0.2
+    configs['add_alight_time'] = 0.2
 
     # Mapbox settings (from environment or defaults)
     configs['mapbox_token'] = os.environ.get('MAPBOX_TOKEN', 'pk.eyJ1Ijoic3BlYXI1MzA2IiwiYSI6ImNremN5Z2FrOTI0ZGgycm45Mzh3dDV6OWQifQ.kXGWHPRjnVAEHgVgLzXn2g')

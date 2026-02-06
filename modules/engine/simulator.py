@@ -31,11 +31,13 @@ def base_data():
 
 class Simulator:
     
-    def __init__(self, raw_data=None, passengers=None, vehicles=None, configs=None):
+    def __init__(self, raw_data=None, passengers=None, vehicles=None, configs=None, progress_callback=None):
         # Validate configuration
-        self.configs = configs    
+        self.configs = configs
         if self.configs is None:
             raise ValueError("Please input the configs data")
+
+        self.progress_callback = progress_callback
 
         # Set problem-specific handlers
         self.extract_main = extract_selector(self.configs["problem"])
@@ -122,6 +124,16 @@ class Simulator:
                     self.active_vehicle,
                     self.configs
                 )
+
+                # Report progress via callback if provided
+                if self.progress_callback:
+                    self.progress_callback(
+                        current=time - start_time + 1,
+                        total=end_time - start_time,
+                        time=time,
+                        waiting=len(self.requested_passenger),
+                        failed=len(self.fail_passenger),
+                    )
 
                 pbar.update(1)
 

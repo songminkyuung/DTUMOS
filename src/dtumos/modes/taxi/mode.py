@@ -182,7 +182,7 @@ class TaxiMode(BaseTransportMode):
 
         # Check for completed trips
         board_time = config.get("add_board_time", 0.2)
-        alight_time = config.get("add_disembark_time", 0.2)
+        alight_time = config.get("add_alight_time", 0.2)
 
         completed_mask = active_vehicles["P_disembark_time"] <= time
         still_active = active_vehicles[~completed_mask].copy()

@@ -35,12 +35,15 @@ def update_passenger(requested_passenger, fail_passenger, passenger, simul_confi
                     'passenger_id': pid,
                     'status': 0,
                     'location': [lon, lat],
+                    'destination': [alon, alat],
                     'timestamp': [rt, rt + dt]
                 }
-                for pid, lon, lat, rt, dt in zip(
+                for pid, lon, lat, alon, alat, rt, dt in zip(
                     current_fail_passenger['ID'].values,
                     current_fail_passenger['ride_lon'].values,
                     current_fail_passenger['ride_lat'].values,
+                    current_fail_passenger['alight_lon'].values,
+                    current_fail_passenger['alight_lat'].values,
                     current_fail_passenger['ride_time'].values,
                     current_fail_passenger['dispatch_time'].values
                 )

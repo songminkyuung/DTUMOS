@@ -132,10 +132,11 @@ def create_app() -> FastAPI:
     )
 
     # Include routers
-    from dtumos.api.routers import simulation, algorithm, agent
+    from dtumos.api.routers import simulation, algorithm, agent, data
     app.include_router(simulation.router, prefix="/api/simulation", tags=["Simulation"])
     app.include_router(algorithm.router, prefix="/api/algorithm", tags=["Algorithm"])
     app.include_router(agent.router, prefix="/api/agent", tags=["Agent"])
+    app.include_router(data.router, prefix="/api/data", tags=["Data"])
 
     # Health endpoint
     @app.get("/health", response_model=HealthResponse)
@@ -159,6 +160,7 @@ def create_app() -> FastAPI:
                 "simulation": "/api/simulation",
                 "algorithm": "/api/algorithm",
                 "agent": "/api/agent",
+                "data": "/api/data",
             }
         }
 

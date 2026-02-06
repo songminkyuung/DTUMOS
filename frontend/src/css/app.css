@@ -91,20 +91,80 @@
   bottom: 0;
   display: flex;
   flex-direction: row;
-}
-
-.agent-main {
-  flex: 2;
-  padding: 20px;
   overflow: hidden;
 }
 
-.agent-sidebar {
-  flex: 1;
-  min-width: 400px;
-  max-width: 500px;
-  border-left: 1px solid #0f3460;
-  overflow: hidden;
+/* Loading overlay */
+.loading-overlay {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(15, 15, 26, 0.85);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  z-index: 500;
+  gap: 16px;
+}
+
+.loading-overlay .loading-spinner {
+  width: 40px;
+  height: 40px;
+  border: 3px solid #0f3460;
+  border-top-color: #e94560;
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+.loading-overlay .loading-text {
+  color: #8892b0;
+  font-size: 0.9rem;
+}
+
+/* Simulation selector bar - inside navigation */
+.simulation-selector-bar {
+  position: fixed;
+  top: 0;
+  right: 20px;
+  height: 50px;
+  z-index: 1001;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.simulation-selector-bar label {
+  color: #8892b0;
+  font-size: 0.82rem;
+  white-space: nowrap;
+}
+
+.simulation-selector-bar select {
+  padding: 5px 10px;
+  border: 1px solid #0f3460;
+  border-radius: 6px;
+  background: #1a1a2e;
+  color: #ccd6f6;
+  font-size: 0.82rem;
+  cursor: pointer;
+  min-width: 180px;
+}
+
+.simulation-selector-bar select:focus {
+  outline: none;
+  border-color: #e94560;
+}
+
+.simulation-selector-bar select option {
+  background: #1a1a2e;
+  color: #ccd6f6;
 }
 
 /* Responsive adjustments */
@@ -124,12 +184,5 @@
 
   .agent-view {
     flex-direction: column;
-  }
-
-  .agent-sidebar {
-    min-width: unset;
-    max-width: unset;
-    border-left: none;
-    border-top: 1px solid #0f3460;
   }
 }

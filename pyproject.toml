@@ -69,6 +69,7 @@ api = [
     "redis>=5.0.0",
     "websockets>=12.0",
     "sse-starlette>=2.0.0",
+    "google-genai>=1.0.0",
 ]
 all = [
     "dtumos[dev,mcp,agentic,api]",

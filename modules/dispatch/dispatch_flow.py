@@ -254,7 +254,7 @@ def address_current_active_vehicle(current_active_vehicle, time, save_path, simu
         time + o['timestamp'][-1] + d['timestamp'][-1]
         for o, d in zip(routing_result_O, routing_result_D)
     ]
-    current_active_vehicle['P_disembark_time'] += simul_configs['add_disembark_time']
+    current_active_vehicle['P_disembark_time'] += simul_configs['add_alight_time']
 
     # Save vehicle marker data
     vehicle_marker_inf = current_active_vehicle[
